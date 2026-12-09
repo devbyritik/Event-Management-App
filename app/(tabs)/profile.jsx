@@ -94,7 +94,7 @@ const ProfileScreen = () => {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#5a33a3" />
+        <ActivityIndicator size="large" color="#18181B" />
       </View>
     );
   }
@@ -150,38 +150,38 @@ const ProfileScreen = () => {
 
         <View style={styles.menuContainer}>
           <TouchableOpacity style={styles.menuItem}>
-            <Ionicons name="calendar-outline" size={24} color="#5a33a3" />
+            <Ionicons name="calendar-outline" size={24} color="#18181B" />
             <Text style={styles.menuItemText} onPress={() => router.push('/registeredEvents')}>My Registered Events</Text>
             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/myTeams')}>
-            <Ionicons name="people-outline" size={24} color="#5a33a3" />
+            <Ionicons name="people-outline" size={24} color="#18181B" />
             <Text style={styles.menuItemText}>My Teams</Text>
             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/myCertificates')}>
-            <Ionicons name="ribbon-outline" size={24} color="#5a33a3" />
+            <Ionicons name="ribbon-outline" size={24} color="#18181B" />
             <Text style={styles.menuItemText}>My Certificates</Text>
             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/accountSettings')}
             >
-            <Ionicons name="settings-outline" size={24} color="#5a33a3" />
+            <Ionicons name="settings-outline" size={24} color="#18181B" />
             <Text style={styles.menuItemText}>Account Settings</Text>
             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
           </TouchableOpacity>
            {user?.role === 'admin' && (
                         <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/admin')}>
-                            <Ionicons name="shield-checkmark-outline" size={24} color="#5a33a3" />
+                            <Ionicons name="shield-checkmark-outline" size={24} color="#18181B" />
                             <Text style={styles.menuItemText}>Admin Panel</Text>
                             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
                         </TouchableOpacity>
             )}
           <TouchableOpacity style={styles.menuItem} onPress={handleHelpPress}>
-            <Ionicons name="help-circle-outline" size={24} color="#5a33a3" />
+            <Ionicons name="help-circle-outline" size={24} color="#18181B" />
             <Text style={styles.menuItemText}>Help & Support</Text>
             <Ionicons name="chevron-forward-outline" size={22} color="gray" />
           </TouchableOpacity>
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   },
   loginButton: {
     marginTop: 20,
-    backgroundColor: "#5a33a3",
+    backgroundColor: "#18181B",
     paddingVertical: 12,
     paddingHorizontal: 30,
     borderRadius: 10,
@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
   statNumber: {
     fontSize: 20,
     fontWeight: "bold",
-    color: "#5a33a3",
+    color: "#18181B",
   },
   statLabel: {
     fontSize: 14,
@@ -305,7 +305,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 30,
     marginBottom: 20,
-    backgroundColor: "#5a33a3",
+    backgroundColor: "#18181B",
     paddingVertical: 14,
     borderRadius: 12,
   },

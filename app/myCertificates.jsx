@@ -47,20 +47,20 @@ const MyCertificatesScreen = () => {
     if (loading) {
         return (
             <View style={styles.centered}>
-                <ActivityIndicator size="large" color="#5a33a3" />
+                <ActivityIndicator size="large" color="#18181B" />
             </View>
         );
     }
 
     const renderCertificateItem = ({ item }) => (
         <View style={styles.card}>
-            <Ionicons name="ribbon" size={40} color="#5a33a3" />
+            <Ionicons name="ribbon" size={40} color="#18181B" />
             <View style={styles.cardTextContainer}>
                 <Text style={styles.eventName}>{item.eventName}</Text>
                 <Text style={styles.date}>Issued on: {new Date(item.dateIssued).toLocaleDateString()}</Text>
             </View>
             <TouchableOpacity style={styles.downloadButton} onPress={() => handleDownload(item.eventName)}>
-                <Ionicons name="download-outline" size={24} color="#5a33a3" />
+                <Ionicons name="download-outline" size={24} color="#18181B" />
             </TouchableOpacity>
         </View>
     );
@@ -87,14 +87,14 @@ const MyCertificatesScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f8f9fa',
+        backgroundColor: '#FAFAF9',
     },
     centered: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
-        backgroundColor: '#f8f9fa', // <-- FIX: Added background color
+        backgroundColor: '#FAFAF9', // <-- FIX: Added background color
     },
     listContainer: {
         padding: 16,

@@ -1,225 +1,174 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
-// --- Import Firebase services ---
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import { useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import AuthInput from '../../components/auth/AuthInput';
+import AuthLayout from '../../components/auth/AuthLayout';
+import GradientButton from '../../components/auth/GradientButton';
+import { Brand } from '../../constants/brand';
 import { auth } from '../../firebaseConfig';
 
-// A single animated shape component
-const AnimatedShape = ({ size, color, style }) => {
-  const rotation = useSharedValue(0);
-
-  useEffect(() => {
-    rotation.value = withRepeat(
-      withTiming(360, { duration: 20000, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [rotation]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ rotate: `${rotation.value}deg` }],
-    };
-  });
-
-  return <Animated.View style={[styles.shape, { width: size, height: size, backgroundColor: color }, style, animatedStyle]} />;
-};
-
-// The animated background component
-const AnimatedBackground = () => {
-  return (
-    <View style={styles.backgroundContainer}>
-      <AnimatedShape size={200} color="#5a33a3" style={{ top: '5%', left: '-10%' }} />
-      <AnimatedShape size={100} color="rgba(255, 255, 255, 0.2)" style={{ top: '20%', left: '70%' }} />
-      <AnimatedShape size={150} color="#5a33a3" style={{ top: '60%', left: '80%' }} />
-      <AnimatedShape size={80} color="rgba(255, 255, 255, 0.2)" style={{ top: '80%', left: '10%' }} />
-       <AnimatedShape size={250} color="rgba(255, 255, 255, 0.1)" style={{ top: '40%', left: '-20%' }} />
-    </View>
-  );
-};
-
+// Accept either a full email (e.g. sysadmin@gmail.com) or an Institute ID
+const toEmail = (id) => (id.includes('@') ? id : `${id}@techfest.app`);
 
 export default function LoginScreen() {
   const router = useRouter();
+  const passwordRef = useRef(null);
 
-  // --- State for user inputs and loading indicator ---
   const [instituteId, setInstituteId] = useState('');
   const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
-  // --- Handle Login Logic ---
+  const clearError = (field) => {
+    if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
+    if (formError) setFormError('');
+  };
+
+  // --- Login ---
   const handleLogin = async () => {
-    // 1. Basic validation
-    if (!instituteId || !password) {
-      Alert.alert("Error", "Please fill in all fields.");
-      return;
-    }
+    const id = instituteId.trim();
+    const next = {};
+    if (!id) next.instituteId = 'Enter your Institute ID or email';
+    if (!password) next.password = 'Enter your password';
+    setErrors(next);
+    if (Object.keys(next).length) return;
 
     setLoading(true);
-
+    setFormError('');
     try {
-      // 2. Sign in with Firebase Auth
-      const email = `${instituteId.trim()}@techfest.app`;
-      await signInWithEmailAndPassword(auth, email, password);
-
-      // 3. Navigate to the main app on success
+      await signInWithEmailAndPassword(auth, toEmail(id), password);
       router.replace('/(tabs)');
-
     } catch (error) {
-      // 4. Handle errors with a user-friendly message
-      console.error("Login error:", error);
-      Alert.alert("Login Failed", "Invalid credentials. Please check your Institute ID and password and try again.");
+      console.error('Login error:', error);
+      if (error.code === 'auth/too-many-requests') {
+        setFormError('Too many failed attempts. Please wait a few minutes and try again.');
+      } else if (error.code === 'auth/network-request-failed') {
+        setFormError('No internet connection. Check your network and try again.');
+      } else {
+        setFormError('Incorrect Institute ID / email or password.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  // --- Forgot password ---
+  // Only works for accounts with a real email inbox. Institute-ID accounts use a
+  // made-up "@techfest.app" address that can't receive mail, so send them to an admin.
+  const handleForgotPassword = async () => {
+    const id = instituteId.trim();
+    if (!id) {
+      setErrors({ instituteId: 'Enter your email here first, then tap "Forgot password?"' });
+      return;
+    }
+    const email = toEmail(id);
+    if (email.toLowerCase().endsWith('@techfest.app')) {
+      Alert.alert(
+        'Contact an admin',
+        "Accounts created with an Institute ID don't have a real email inbox, so we can't send a reset link. Please ask an event admin to reset your account."
+      );
+      return;
+    }
+
+    setResetting(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error) {
+      if (error.code === 'auth/invalid-email') {
+        setErrors({ instituteId: 'Please enter a valid email address' });
+        return;
+      }
+      if (error.code === 'auth/too-many-requests') {
+        Alert.alert('Too many requests', 'Please wait a few minutes before trying again.');
+        return;
+      }
+      if (error.code === 'auth/network-request-failed') {
+        Alert.alert('Network error', 'Check your internet connection and try again.');
+        return;
+      }
+      // Other errors (e.g. user-not-found) fall through to the generic message
+      // so we don't reveal which emails have accounts.
+      console.error('Password reset error:', error);
+    } finally {
+      setResetting(false);
+    }
+    Alert.alert('Check your email', `If an account exists for ${email}, a password reset link has been sent. Check your inbox and spam folder.`);
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <AnimatedBackground />
+    <AuthLayout heading="Welcome back" subheading="Log in to continue to HeckFest.">
+      <AuthInput
+        label="Institute ID or email"
+        placeholder="e.g. 23128410036"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        textContentType="username"
+        returnKeyType="next"
+        value={instituteId}
+        onChangeText={(t) => { setInstituteId(t); clearError('instituteId'); }}
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        submitBehavior="submit"
+        error={errors.instituteId}
+      />
+      <AuthInput
+        ref={passwordRef}
+        label="Password"
+        placeholder="Enter your password"
+        secure
+        autoCapitalize="none"
+        autoComplete="password"
+        textContentType="password"
+        returnKeyType="go"
+        value={password}
+        onChangeText={(t) => { setPassword(t); clearError('password'); }}
+        onSubmitEditing={handleLogin}
+        error={errors.password}
+        style={{ marginBottom: 6 }}
+      />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.contentContainer}
-      >
-        <View style={styles.formContainer}>
-          <Text style={styles.title}>Welcome Back!</Text>
-          <Text style={styles.subtitle}>Sign in to continue to HeckFest</Text>
+      <Pressable onPress={handleForgotPassword} disabled={resetting} hitSlop={8} style={styles.forgot}>
+        <Text style={styles.forgotText}>{resetting ? 'Sending link…' : 'Forgot password?'}</Text>
+      </Pressable>
 
-          <View style={styles.inputContainer}>
-            <Ionicons name="person-circle-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Institute ID"
-              placeholderTextColor="#888"
-              autoCapitalize="none"
-              value={instituteId}
-              onChangeText={setInstituteId}
-            />
-          </View>
+      {formError ? (
+        <Animated.View entering={FadeIn.duration(200)} style={styles.formError}>
+          <Text style={styles.formErrorText}>{formError}</Text>
+        </Animated.View>
+      ) : null}
 
-          <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Password"
-              placeholderTextColor="#888"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
-          </View>
-          
-          <TouchableOpacity style={styles.loginButton} onPress={handleLogin} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator size="small" color="#5a33a3" />
-            ) : (
-              <Text style={styles.loginButtonText}>Login</Text>
-            )}
-          </TouchableOpacity>
+      <GradientButton title="Log in" onPress={handleLogin} loading={loading} />
 
-          <View style={styles.signupTextContainer}>
-            <Text style={styles.signupText}>Don&#39;t have an account? </Text>
-            <Link href="/signup" asChild>
-              <TouchableOpacity>
-                <Text style={styles.signupLink}>Sign Up</Text>
-              </TouchableOpacity>
-            </Link>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>New to HeckFest? </Text>
+        <Link href="/signup" replace asChild>
+          <Pressable hitSlop={8}>
+            <Text style={styles.footerLink}>Create an account</Text>
+          </Pressable>
+        </Link>
+      </View>
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#1c0f3a', // Dark purple background
-  },
-  backgroundContainer: {
-    ...StyleSheet.absoluteFillObject,
-    overflow: 'hidden',
-  },
-  shape: {
-    position: 'absolute',
-    borderRadius: 1000, // Large value to ensure circles
-    opacity: 0.3,
-  },
-  contentContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  formContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)', // Glassmorphism effect
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: 'white',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#ccc',
-    textAlign: 'center',
-    marginBottom: 32,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
-    borderRadius: 12,
+  forgot: { alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 16 },
+  forgotText: { color: Brand.accent, fontSize: 13.5, fontWeight: '600' },
+  formError: {
+    backgroundColor: Brand.errorBg,
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
     marginBottom: 16,
-    paddingHorizontal: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: Brand.error,
   },
-  inputIcon: {
-    marginRight: 8,
-  },
-  input: {
-    flex: 1,
-    height: 50,
-    color: 'white',
-    fontSize: 16,
-  },
-  loginButton: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  loginButtonText: {
-    color: '#5a33a3',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  signupTextContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  signupText: {
-    color: '#ccc',
-    fontSize: 14,
-    width: 170,
-  },
-  signupLink: {
-    color: 'white',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
+  formErrorText: { color: Brand.error, fontSize: 13.5 },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 28, flexWrap: 'wrap' },
+  footerText: { color: Brand.textMuted, fontSize: 14 },
+  footerLink: { color: Brand.text, fontSize: 14, fontWeight: '700' },
 });
-

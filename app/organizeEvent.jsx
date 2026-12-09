@@ -195,9 +195,9 @@ const OrganizeEventScreen = () => {
 
 // ... Add styles for this new screen
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8f9fa' },
+    container: { flex: 1, backgroundColor: '#FAFAF9' },
     scrollContainer: { padding: 20 },
-    title: { fontSize: 28, fontWeight: 'bold', color: '#5a33a3', marginBottom: 20, textAlign: 'center' },
+    title: { fontSize: 28, fontWeight: 'bold', color: '#18181B', marginBottom: 20, textAlign: 'center' },
     input: { backgroundColor: 'white', padding: 15, borderRadius: 10, fontSize: 16, marginBottom: 15, borderWidth: 1, borderColor: '#ddd' },
     imagePicker: { height: 200, width: '100%', backgroundColor: '#eee', justifyContent: 'center', alignItems: 'center', borderRadius: 10, marginBottom: 20, overflow: 'hidden' },
     imagePreview: { height: '100%', width: '100%' },
@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
         width: 150,
         // backgroundColor: '#a74444ff',
     },
-    saveButton: { backgroundColor: '#5a33a3', padding: 18, borderRadius: 12, alignItems: 'center', marginTop: 10 },
+    saveButton: { backgroundColor: '#18181B', padding: 18, borderRadius: 12, alignItems: 'center', marginTop: 10 },
     saveButtonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
      label: {
         fontSize: 16,
@@ -232,8 +232,8 @@ const styles = StyleSheet.create({
         backgroundColor: '#fff',
     },
     typeButtonActive: {
-        backgroundColor: '#5a33a3',
-        borderColor: '#5a33a3',
+        backgroundColor: '#18181B',
+        borderColor: '#18181B',
     },
     typeButtonText: {
         color: '#333',

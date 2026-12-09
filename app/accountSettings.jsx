@@ -43,7 +43,7 @@ const AccountSettingsScreen = () => {
     };
 
     if (userLoading) {
-        return <View style={styles.centered}><ActivityIndicator size="large" color="#5a33a3" /></View>;
+        return <View style={styles.centered}><ActivityIndicator size="large" color="#18181B" /></View>;
     }
 
     return (
@@ -92,7 +92,7 @@ const AccountSettingsScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f8f9fa',
+        backgroundColor: '#FAFAF9',
     },
     scrollContainer: {
         padding: 20,
@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 28,
         fontWeight: 'bold',
-        color: '#5a33a3',
+        color: '#18181B',
         marginBottom: 30,
     },
     label: {
@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     saveButton: {
-        backgroundColor: '#5a33a3',
+        backgroundColor: '#18181B',
         padding: 18,
         borderRadius: 12,
         alignItems: 'center',
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
     },
     changeButton: {
         fontSize: 16,
-        color: '#5a33a3',
+        color: '#18181B',
         fontWeight: 'bold',
     }
 });

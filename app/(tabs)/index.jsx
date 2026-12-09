@@ -2,7 +2,6 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { Link } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -18,6 +17,24 @@ const announcements = [
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = width * 0.8;
+
+// React Native's <Image> can't render SVG, and placehold.co returns SVG unless
+// a raster extension is given, so request PNG instead.
+const toRenderableUri = (uri) => {
+    if (typeof uri !== 'string' || !uri) return null;
+    const m = uri.match(/^(https?:\/\/placehold\.co\/[^?]*?)(\?.*)?$/);
+    if (m && !/\.(png|jpe?g|webp|gif)$/i.test(m[1])) return `${m[1]}.png${m[2] || ''}`;
+    return uri;
+};
+
+// Event image that falls back to a solid placeholder if the URL is missing or fails
+// (e.g. Firebase Storage returning 402 when the project's billing is disabled).
+const EventImage = ({ uri, style }) => {
+    const [failed, setFailed] = useState(false);
+    const src = toRenderableUri(uri);
+    if (!src || failed) return <View style={[style, { backgroundColor: '#18181B' }]} />;
+    return <Image source={{ uri: src }} style={style} onError={() => setFailed(true)} />;
+};
 
 export default function HomeScreen() {
     const { user } = useAuth();
@@ -179,7 +196,7 @@ export default function HomeScreen() {
         <Link href={`/event/${item.id}`} asChild>
             <TouchableOpacity activeOpacity={0.8}>
                 <View style={styles.featuredCard}>
-                    <Image source={{ uri: item.image }} style={styles.featuredCardImage} />
+                    <EventImage uri={item.image} style={styles.featuredCardImage} />
                     <View style={styles.featuredCardOverlay} />
                     <Text style={styles.featuredCardTitle}>{item.title}</Text>
                     <Text style={styles.featuredCardTagline}>{item.tagline}</Text>
@@ -195,7 +212,6 @@ export default function HomeScreen() {
 
     return (
         <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-           <StatusBar style="dark" />
             {/* Header */}
             <View style={styles.header}>
                 <View>
@@ -217,7 +233,7 @@ export default function HomeScreen() {
                     </View>
                     <Text style={styles.upNextEventName}>{upNextEvent.eventName}</Text>
                     <View style={styles.upNextLocation}>
-                        <Ionicons name="location-outline" size={16} color="#5a33a3" />
+                        <Ionicons name="location-outline" size={16} color="#18181B" />
                         <Text style={styles.upNextLocationText}>{upNextEvent.location}</Text>
                     </View>
                 </View>
@@ -226,7 +242,7 @@ export default function HomeScreen() {
             {/* Featured Events */}
             <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Featured Events</Text>
-                {loadingFeatured ? <ActivityIndicator size="large" color="#5a33a3" style={{ height: 200 }}/> : <FlatList data={featuredEvents} renderItem={renderFeaturedEvent} keyExtractor={item => item.id} horizontal showsHorizontalScrollIndicator={false} snapToInterval={CARD_WIDTH + 20} decelerationRate="fast" contentContainerStyle={{ paddingHorizontal: 20 }} /> }
+                {loadingFeatured ? <ActivityIndicator size="large" color="#18181B" style={{ height: 200 }}/> : <FlatList data={featuredEvents} renderItem={renderFeaturedEvent} keyExtractor={item => item.id} horizontal showsHorizontalScrollIndicator={false} snapToInterval={CARD_WIDTH + 20} decelerationRate="fast" contentContainerStyle={{ paddingHorizontal: 20 }} /> }
             </View>
 
             {/* Quick Actions */}
@@ -275,7 +291,7 @@ export default function HomeScreen() {
 // --- 5. ADD NEW STYLES FOR THE CARD ---
 const styles = StyleSheet.create({
     // ... all your existing styles
-    container: { flex: 1, backgroundColor: '#f8f9fa' },
+    container: { flex: 1, backgroundColor: '#FAFAF9' },
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 50, paddingBottom: 20 },
     greeting: { fontSize: 28, fontWeight: 'bold', color: '#333' },
     subGreeting: { fontSize: 16, color: 'gray' },
@@ -286,8 +302,8 @@ const styles = StyleSheet.create({
     // New Up Next Card Styles
     upNextCard: { backgroundColor: 'white', marginHorizontal: 20, marginTop: 20, padding: 16, borderRadius: 12, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4 },
     upNextHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    upNextTitle: { fontSize: 16, fontWeight: 'bold', color: '#5a33a3' },
-    upNextCountdown: { fontSize: 14, color: '#e91e63', fontWeight: '600' },
+    upNextTitle: { fontSize: 16, fontWeight: 'bold', color: '#18181B' },
+    upNextCountdown: { fontSize: 14, color: '#EA580C', fontWeight: '600' },
     upNextEventName: { fontSize: 22, fontWeight: 'bold', color: '#333', marginTop: 8 },
     upNextLocation: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
     upNextLocationText: { fontSize: 14, color: 'gray', marginLeft: 4 },

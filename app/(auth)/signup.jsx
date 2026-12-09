@@ -1,391 +1,240 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform,  StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
-// --- Import Firebase services ---
 import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import { useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import AuthInput from '../../components/auth/AuthInput';
+import AuthLayout from '../../components/auth/AuthLayout';
+import GradientButton from '../../components/auth/GradientButton';
+import { Brand } from '../../constants/brand';
+import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
-// Import additional Firestore functions for querying
-import { collection, doc, getDocs, query, setDoc, where } from "firebase/firestore";
+import { normalizeIndianMobile } from '../../utils/phone';
 
-// --- SECRET ADMIN CODE ---
-const SECRET_ADMIN_CODE = "TECHFEST_ADMIN_2025";
-// A single animated shape component
-const AnimatedShape = ({ size, color, style }) => {
-  const rotation = useSharedValue(0);
-
-  useEffect(() => {
-    rotation.value = withRepeat(
-      withTiming(360, { duration: 20000, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [rotation]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ rotate: `${rotation.value}deg` }],
-    };
-  });
-
-  return <Animated.View style={[styles.shape, { width: size, height: size, backgroundColor: color }, style, animatedStyle]} />;
+// 0-4 score used for the strength meter
+const passwordScore = (pw) => {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  return pw.length < 6 ? Math.min(score, 1) : Math.max(score, 1);
 };
+const STRENGTH = [
+  { label: '',       color: Brand.border },
+  { label: 'WEAK',   color: Brand.error },
+  { label: 'FAIR',   color: '#B4793A' },
+  { label: 'GOOD',   color: '#4F5A77' },
+  { label: 'STRONG', color: Brand.success },
+];
 
-// The animated background component (re-used from login)
-const AnimatedBackground = () => {
+const StrengthMeter = ({ password }) => {
+  if (!password) return null;
+  const score = passwordScore(password);
+  const { label, color } = STRENGTH[score];
   return (
-    <View style={styles.backgroundContainer}>
-      <AnimatedShape size={200} color="#5a33a3" style={{ top: '5%', left: '-10%' }} />
-      <AnimatedShape size={100} color="rgba(255, 255, 255, 0.2)" style={{ top: '20%', left: '70%' }} />
-      <AnimatedShape size={150} color="#5a33a3" style={{ top: '60%', left: '80%' }} />
-      <AnimatedShape size={80} color="rgba(255, 255, 255, 0.2)" style={{ top: '80%', left: '10%' }} />
-      <AnimatedShape size={250} color="rgba(255, 255, 255, 0.1)" style={{ top: '40%', left: '-20%' }} />
+    <View style={styles.meterRow}>
+      <View style={styles.meterBars}>
+        {[1, 2, 3, 4].map((i) => (
+          <View key={i} style={[styles.meterBar, { backgroundColor: i <= score ? color : Brand.border }]} />
+        ))}
+      </View>
+      <Text style={[styles.meterLabel, { color }]}>{label}</Text>
     </View>
   );
 };
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const { refreshUserData } = useAuth();
+  const idRef = useRef(null);
+  const phoneRef = useRef(null);
+  const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
 
-  // --- State for user inputs and loading indicator ---
   const [fullName, setFullName] = useState('');
   const [instituteId, setInstituteId] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [adminCode, setAdminCode] = useState('');
 
-  // --- Handle Sign Up Logic ---
-  // const handleSignUp = async () => {
-  //   // Basic validation
-  //   if (!fullName || !instituteId || !phoneNumber || !password || !confirmPassword) {
-  //     Alert.alert("Error", "Please fill in all fields.");
-  //     return;
-  //   }
-  //   if (password !== confirmPassword) {
-  //     Alert.alert("Error", "Passwords do not match.");
-  //     return;
-  //   }
+  const update = (setter, field) => (text) => {
+    setter(text);
+    if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
+    if (formError) setFormError('');
+  };
 
-  //   setLoading(true);
+  const validate = () => {
+    const next = {};
+    if (fullName.trim().length < 2) next.fullName = 'Enter your full name';
+    const id = instituteId.trim();
+    if (!id) next.instituteId = 'Enter your Institute ID';
+    else if (!/^[A-Za-z0-9._-]+$/.test(id)) next.instituteId = 'Use only letters, numbers, dot, dash or underscore';
+    if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
+    if (password.length < 6) next.password = 'Password must be at least 6 characters';
+    if (!confirmPassword) next.confirmPassword = 'Re-enter your password';
+    else if (password !== confirmPassword) next.confirmPassword = "Passwords don't match";
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
 
-  //   try {
-  //     // --- NEW: Check if instituteId already exists ---
-  //     const usersRef = collection(db, "users");
-  //     const q = query(usersRef, where("instituteId", "==", instituteId.trim()));
-  //     const querySnapshot = await getDocs(q);
-
-  //     if (!querySnapshot.empty) {
-  //       // If the query returns any documents, an account exists.
-  //       Alert.alert(
-  //         "Account Exists",
-  //         "An account with this Institute ID already exists. Please log in.",
-  //         [{ text: "OK" }]
-  //       );
-  //       return; // Stop the function here
-  //     }
-      
-  //     // If no account exists, proceed with creating the new user
-  //     const email = `${instituteId.trim()}@techfest.app`;
-  //     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-  //     const user = userCredential.user;
-  //     let userRole = 'user'; // By default, har koi 'user' hai
-  //           if (adminCode.trim() === SECRET_ADMIN_CODE) {
-  //               userRole = 'admin'; // Agar code sahi hai, to 'admin' bana do
-  //           }
-
-  //     // Save user's additional details to Firestore
-  //     await setDoc(doc(db, "users", user.uid), {
-  //       uid: user.uid,
-  //       fullName: fullName,
-  //       instituteId: instituteId.trim(),
-  //       email: email,
-  //       phoneNumber: phoneNumber, 
-  //       role: userRole, // Save the role (user/admin)
-  //     });
-      
-  //     Alert.alert(
-  //       "Account Created!",
-  //       "You have successfully registered. Please log in to continue.",
-  //       [
-  //         { 
-  //           text: "OK", 
-  //           onPress: () => router.replace('/login') 
-  //         }
-  //       ]
-  //     );
-
-  //   } catch (error) {
-  //     // Handle other potential errors, like weak password
-  //     console.error("Sign up error:", error);
-  //     Alert.alert("Sign Up Failed", error.message);
-  //   } finally {
-  //     setLoading(false);
-  //   }
-  // };
-  // (auth)/signup.jsx
-
-// ... baaki ke imports aur component ka code ...
-
-  // --- Handle Sign Up Logic ---
   const handleSignUp = async () => {
-    // Basic validation
-    if (!fullName || !instituteId || !phoneNumber || !password || !confirmPassword) {
-      Alert.alert("Error", "Please fill in all fields.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match.");
-      return;
-    }
+    if (!validate()) return;
 
     setLoading(true);
-
+    setFormError('');
     try {
-      // --- YEH CODE BLOCK HUMNE HATA DIYA HAI ---
-      // const usersRef = collection(db, "users");
-      // const q = query(usersRef, where("instituteId", "==", instituteId.trim()));
-      // const querySnapshot = await getDocs(q);
-      // if (!querySnapshot.empty) { ... }
-      // -------------------------------------------
-      
-      const email = `${instituteId.trim()}@techfest.app`;
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      const user = userCredential.user;
+      const id = instituteId.trim();
+      const email = `${id}@techfest.app`;
+      const { user } = await createUserWithEmailAndPassword(auth, email, password);
 
-      let userRole = 'user';
-      if (adminCode.trim() === SECRET_ADMIN_CODE) {
-          userRole = 'admin';
-      }
-
-      // Save user's additional details to Firestore
-      await setDoc(doc(db, "users", user.uid), {
+      // Everyone signs up as a normal user. Admins are promoted by an existing admin
+      // (Admin Panel > Manage Admins) or in the Firebase console. Firestore rules
+      // reject any sign-up that tries to set role to anything other than 'user'.
+      await setDoc(doc(db, 'users', user.uid), {
         uid: user.uid,
         fullName: fullName.trim(),
-        instituteId: instituteId.trim(),
-        email: email,
-        phoneNumber: phoneNumber, 
-        role: userRole,
+        instituteId: id,
+        email,
+        phoneNumber: normalizeIndianMobile(phoneNumber),
+        role: 'user',
       });
-      
-      Alert.alert(
-        "Account Created!",
-        "You have successfully registered. Please log in to continue.",
-        [{ text: "OK", onPress: () => router.replace('/login') }]
-      );
 
+      await refreshUserData();
+      router.replace('/(tabs)');
     } catch (error) {
-      // --- CATCH BLOCK KO UPDATE KIYA GAYA HAI ---
-      // Ab hum specific error check karenge
       if (error.code === 'auth/email-already-in-use') {
-        Alert.alert(
-          "Account Exists",
-          "An account with this Institute ID already exists. Please log in."
-        );
+        setErrors({ instituteId: 'An account with this Institute ID already exists. Please log in.' });
+      } else if (error.code === 'auth/network-request-failed') {
+        setFormError('No internet connection. Check your network and try again.');
+      } else if (error.code === 'auth/weak-password') {
+        setErrors({ password: 'Password is too weak. Use at least 6 characters.' });
       } else {
-        // Baaki errors ke liye general message
-        console.error("Sign up error:", error);
-        Alert.alert("Sign Up Failed", error.message);
+        console.error('Sign up error:', error);
+        setFormError(error.message || 'Sign up failed. Please try again.');
       }
     } finally {
       setLoading(false);
     }
   };
 
-// ... baaki ka component code (return statement, styles, etc.)
-
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <AnimatedBackground />
+    <AuthLayout compact heading="Create your account" subheading="Join HeckFest to register for events and stay in the loop.">
+      <AuthInput
+        label="Full name"
+        placeholder="e.g. Aarav Sharma"
+        autoCapitalize="words"
+        autoComplete="name"
+        textContentType="name"
+        returnKeyType="next"
+        value={fullName}
+        onChangeText={update(setFullName, 'fullName')}
+        onSubmitEditing={() => idRef.current?.focus()}
+        submitBehavior="submit"
+        error={errors.fullName}
+      />
+      <AuthInput
+        ref={idRef}
+        label="Institute ID"
+        placeholder="e.g. 23128410036"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="next"
+        value={instituteId}
+        onChangeText={update(setInstituteId, 'instituteId')}
+        onSubmitEditing={() => phoneRef.current?.focus()}
+        submitBehavior="submit"
+        error={errors.instituteId}
+      />
+      <AuthInput
+        ref={phoneRef}
+        label="Phone number"
+        placeholder="98765 43210"
+        keyboardType="phone-pad"
+        autoComplete="tel"
+        textContentType="telephoneNumber"
+        maxLength={16}
+        returnKeyType="next"
+        value={phoneNumber}
+        onChangeText={update(setPhoneNumber, 'phoneNumber')}
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        submitBehavior="submit"
+        error={errors.phoneNumber}
+      />
+      <AuthInput
+        ref={passwordRef}
+        label="Password"
+        placeholder="At least 6 characters"
+        secure
+        autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="next"
+        value={password}
+        onChangeText={update(setPassword, 'password')}
+        onSubmitEditing={() => confirmRef.current?.focus()}
+        submitBehavior="submit"
+        error={errors.password}
+        style={{ marginBottom: password && !errors.password ? 10 : 16 }}
+      />
+      {!errors.password ? <StrengthMeter password={password} /> : null}
+      <AuthInput
+        ref={confirmRef}
+        label="Confirm password"
+        placeholder="Re-enter your password"
+        secure
+        autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="go"
+        value={confirmPassword}
+        onChangeText={update(setConfirmPassword, 'confirmPassword')}
+        onSubmitEditing={handleSignUp}
+        error={errors.confirmPassword}
+        style={{ marginBottom: 22 }}
+      />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.contentContainer}
-      >
-        <View style={styles.formContainer}>
-          <Text style={styles.title}>Create Account</Text>
-          <Text style={styles.subtitle}>Get started with the HeckFest app</Text>
+      {formError ? (
+        <Animated.View entering={FadeIn.duration(200)} style={styles.formError}>
+          <Text style={styles.formErrorText}>{formError}</Text>
+        </Animated.View>
+      ) : null}
 
-          <View style={styles.inputContainer}>
-            <Ionicons name="person-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Full Name" 
-              placeholderTextColor="#888" 
-              value={fullName}
-              onChangeText={setFullName}
-            />
-          </View>
+      <GradientButton title="Create account" onPress={handleSignUp} loading={loading} />
 
-          <View style={styles.inputContainer}>
-            <Ionicons name="person-circle-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Institute ID" 
-              placeholderTextColor="#888" 
-              autoCapitalize="none"
-              value={instituteId}
-              onChangeText={setInstituteId}
-            />
-          </View>
-          
-          <View style={styles.inputContainer}>
-            <Ionicons name="call-outline" size={22} color="gray" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Phone Number" 
-              placeholderTextColor="#888" 
-              keyboardType="phone-pad"
-              value={phoneNumber}
-              onChangeText={setPhoneNumber}
-            />
-          </View>
-
-          <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Password" 
-              placeholderTextColor="#888" 
-              secureTextEntry 
-              value={password}
-              onChangeText={setPassword}
-            />
-          </View>
-          
-           <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={24} color="gray" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Confirm Password" 
-              placeholderTextColor="#888" 
-              secureTextEntry 
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-            />
-          </View>
-          <View style={styles.inputContainer}>
-                            <Ionicons name="shield-checkmark-outline" size={24} color="gray" style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Admin Code (Optional)"
-                                placeholderTextColor="#888"
-                                secureTextEntry
-                                value={adminCode}
-                                onChangeText={setAdminCode}
-                            />
-                        </View>
-
-          <TouchableOpacity style={styles.signupButton} onPress={handleSignUp} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator size="small" color="#5a33a3" />
-            ) : (
-              <Text style={styles.signupButtonText}>Sign Up</Text>
-            )}
-          </TouchableOpacity>
-
-          <View style={styles.loginTextContainer}>
-            <Text style={styles.loginText}>Already have an account? </Text>
-            <Link href="/login" asChild>
-              <TouchableOpacity>
-                <Text style={styles.loginLink}>Login</Text>
-              </TouchableOpacity>
-            </Link>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Already have an account? </Text>
+        <Link href="/login" replace asChild>
+          <Pressable hitSlop={8}>
+            <Text style={styles.footerLink}>Log in</Text>
+          </Pressable>
+        </Link>
+      </View>
+    </AuthLayout>
   );
 }
 
-// NOTE: Most styles are identical to LoginScreen for consistency
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#1c0f3a',
-  },
-  backgroundContainer: {
-    ...StyleSheet.absoluteFillObject,
-    overflow: 'hidden',
-  },
-  shape: {
-    position: 'absolute',
-    borderRadius: 1000,
-    opacity: 0.3,
-  },
-  contentContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  formContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: 'white',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#ccc',
-    textAlign: 'center',
-    marginBottom: 32,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
-    borderRadius: 12,
+  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginLeft: 2 },
+  meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
+  meterBar: { flex: 1, height: 3, borderRadius: 2 },
+  meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
+  formError: {
+    backgroundColor: Brand.errorBg,
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
     marginBottom: 16,
-    paddingHorizontal: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: Brand.error,
   },
-  inputIcon: {
-    marginRight: 8,
-  },
-  input: {
-    flex: 1,
-    height: 50,
-    color: 'white',
-    fontSize: 16,
-  },
-  signupButton: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  signupButtonText: {
-    color: '#5a33a3',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  loginTextContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  loginText: {
-    color: '#ccc',
-    fontSize: 14,
-     width: 190,
-  },
-  loginLink: {
-    color: 'white',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
+  formErrorText: { color: Brand.error, fontSize: 13.5 },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 24, flexWrap: 'wrap' },
+  footerText: { color: Brand.textMuted, fontSize: 14 },
+  footerLink: { color: Brand.text, fontSize: 14, fontWeight: '700' },
 });
-

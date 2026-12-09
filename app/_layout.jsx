@@ -1,28 +1,70 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/useColorScheme';
-// --- 1. Import the AuthProvider ---
-import { AuthProvider } from '../context/Authcontext';
+import AnimatedSplash from '../components/AnimatedSplash';
+import { Brand } from '../constants/brand';
+import { AuthProvider, useAuth } from '../context/Authcontext';
 
+// Keep the native splash up until our animated splash has rendered its first frame.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 300, fade: true });
+
+// Status bar icon color per route: "light" (white icons) on dark/purple tops,
+// "dark" (black icons) on white tops. One status bar for the whole app avoids
+// screens fighting over it.
+// Status bar is "light" (white icons) only on screens with a dark top:
+// the auth hero and the splash. Everything else uses a light top → dark icons.
+const LIGHT_STATUS_ROUTES = new Set(['(auth)']);
+const statusBarStyleFor = (segments) => {
+  const [first, second] = segments;
+  if (LIGHT_STATUS_ROUTES.has(first) || LIGHT_STATUS_ROUTES.has(`${first}/${second}`)) return 'light';
+  return 'dark';
+};
+
+// The app is designed for light mode; keep navigation colors consistent.
+const AppTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, primary: Brand.primary, background: Brand.background },
+};
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-  const [loaded] = useFonts({
+  return (
+    <AuthProvider>
+      <RootNavigator />
+    </AuthProvider>
+  );
+}
+
+function RootNavigator() {
+  const { user, loading } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+  const [splashDone, setSplashDone] = useState(false);
+  const [fontsLoaded] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
+  const ready = fontsLoaded && !loading;
 
-  if (!loaded) {
-    return null;
-  }
+  // Auth gate: logged-out users always land on the login screen.
+  // (Login / sign-up navigate into the app themselves after success.)
+  useEffect(() => {
+    if (!ready) return;
+    const inAuthGroup = segments[0] === '(auth)';
+    if (!user && !inAuthGroup) router.replace('/login');
+  }, [ready, user, segments, router]);
+
+  const finishSplash = useCallback(() => setSplashDone(true), []);
 
   return (
-    // --- 2. Wrap the app with the AuthProvider ---
-    <AuthProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <View style={{ flex: 1, backgroundColor: Brand.deep }}>
+      {ready && (
+      <ThemeProvider value={AppTheme}>
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
@@ -36,12 +78,10 @@ export default function RootLayout() {
     headerStyle: { backgroundColor: '#fff' },
 
     // 2. Makes the header title text purple
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    // statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 
@@ -53,12 +93,10 @@ export default function RootLayout() {
     title: 'My Teams',
     headerTitleAlign: 'center',
     headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 {/* my certificates */}
@@ -69,12 +107,10 @@ export default function RootLayout() {
     title: 'My Certificates',
     headerTitleAlign: 'center',
     headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 {/* acount settings */}
@@ -85,12 +121,10 @@ export default function RootLayout() {
     title: 'Personal Details',
     headerTitleAlign: 'center',
     headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 {/* update Phone no. */}
@@ -101,12 +135,10 @@ export default function RootLayout() {
     title: 'Update Phone Number',
     headerTitleAlign: 'center',
     headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 {/* registered screen */}
@@ -117,12 +149,10 @@ export default function RootLayout() {
     title: 'Registered Events',
     headerTitleAlign: 'center',
     headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#5a33a3',
+    headerTintColor: '#18181B',
     headerTitleStyle: {
       fontWeight: 'bold',
     },
-    statusBarColor: '#000',
-    // statusBarStyle: 'light', 
   }} 
 />
 
@@ -131,12 +161,13 @@ export default function RootLayout() {
         name="admin"
         options={{ 
             presentation: 'modal',
-            title: 'Admin Approval Panel',
-            headerStyle: { backgroundColor: '#5a33a3' },
-            headerTintColor: '#fff',
+            title: 'Admin Panel',
+            headerStyle: { backgroundColor: '#fff' },
+            headerTintColor: '#18181B',
             headerTitleStyle: {
                 fontWeight: 'bold',
             },
+            headerShadowVisible: false,
         }} 
     />
      <Stack.Screen 
@@ -145,14 +176,15 @@ export default function RootLayout() {
             presentation: 'modal',
             title: '',
             headerStyle: { backgroundColor: '#fff' },
-            headerTintColor: '#5a33a3',
-            statusBarStyle: 'dark',
+            headerTintColor: '#18181B',
         }} 
     />
 <Stack.Screen name="+not-found" />
 </Stack>
-<StatusBar style="dark" />
-  </ThemeProvider>
-</AuthProvider>
+      </ThemeProvider>
+      )}
+      {!splashDone && <AnimatedSplash ready={ready} onFinish={finishSplash} />}
+      <StatusBar style={splashDone ? statusBarStyleFor(segments) : 'light'} animated />
+    </View>
   );
 }

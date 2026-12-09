@@ -114,7 +114,7 @@ const filteredEvents = allEvents.filter(event => {
 
       {/* --- 4. Conditionally render based on loading and data state --- */}
       {loading ? (
-        <ActivityIndicator size="large" color="#5a33a3" style={{ flex: 1 }} />
+        <ActivityIndicator size="large" color="#18181B" style={{ flex: 1 }} />
       ) : filteredEvents.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>No events found.</Text>
@@ -142,7 +142,7 @@ const filteredEvents = allEvents.filter(event => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#FAFAF9',
   },
   searchContainer: {
     flexDirection: 'row',
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#e9ecef',
   },
   activeFilterButton: {
-    backgroundColor: '#5a33a3',
+    backgroundColor: '#18181B',
   },
   filterButtonText: {
     color: '#495057',
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   },
   cardDate: {
     fontSize: 14,
-    color: '#5a33a3',
+    color: '#18181B',
     fontWeight: '600',
   },
   cardTags: {
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   detailsButtonText: {
-    color: '#5a33a3',
+    color: '#18181B',
     fontWeight: 'bold',
     fontSize: 14,
   },
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         right: 20,
         bottom: 20,
-        backgroundColor: '#5a33a3',
+        backgroundColor: '#18181B',
         borderRadius: 30,
         elevation: 8,
         shadowColor: '#000',

@@ -124,7 +124,7 @@ const EventDetailScreen = () => {
 
     // --- RENDER LOGIC ---
     if (loading) {
-        return <View style={styles.centered}><ActivityIndicator size="large" color="#5a33a3" /></View>;
+        return <View style={styles.centered}><ActivityIndicator size="large" color="#18181B" /></View>;
     }
     if (!event) {
         return <View style={styles.centered}><Text>Event not found.</Text></View>;
@@ -141,14 +141,14 @@ const EventDetailScreen = () => {
                     // Loading ke waqt title khaali rakhein, aur header ka background white
                     title: loading ? '' : (event?.title || 'Event Details'),
                     headerStyle: { backgroundColor: '#fff' },
-                    headerTintColor: '#5a33a3', // Back button ka color
+                    headerTintColor: '#18181B', // Back button ka color
                     headerShadowVisible: false, // Loading ke waqt shadow hata dein
                     headerTitleStyle: { fontWeight: 'bold' },
                 }}
             />
             {loading ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator size="large" color="#5a33a3" />
+                    <ActivityIndicator size="large" color="#18181B" />
                 </View>
             ) : !event ? (
                 <View style={styles.centered}>
@@ -168,11 +168,11 @@ const EventDetailScreen = () => {
                 </View>
                 <View style={styles.detailsContainer}>
                     <Text style={styles.detailsTitle}>Event Details</Text>
-                    <View style={styles.detailItem}><Ionicons name="cash-outline" size={24} color="#5a33a3" /><Text style={styles.detailText}>Fee: {event.fee === 0 ? 'Free' : `₹${event.fee}`}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="location-outline" size={24} color="#5a33a3" /><Text style={styles.detailText}>Location: {event.location}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="people-outline" size={24} color="#5a33a3" /><Text style={styles.detailText}>Type: {event.type}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="play-forward-circle-outline" size={24} color="#5a33a3" /><Text style={styles.detailText}>Starts: {formatDate(event.startDate)}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="stop-circle-outline" size={24} color="#5a33a3" /><Text style={styles.detailText}>Ends: {formatDate(event.endDate)}</Text></View>
+                    <View style={styles.detailItem}><Ionicons name="cash-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Fee: {event.fee === 0 ? 'Free' : `₹${event.fee}`}</Text></View>
+                    <View style={styles.detailItem}><Ionicons name="location-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Location: {event.location}</Text></View>
+                    <View style={styles.detailItem}><Ionicons name="people-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Type: {event.type}</Text></View>
+                    <View style={styles.detailItem}><Ionicons name="play-forward-circle-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Starts: {formatDate(event.startDate)}</Text></View>
+                    <View style={styles.detailItem}><Ionicons name="stop-circle-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Ends: {formatDate(event.endDate)}</Text></View>
                 </View>
             </ScrollView>
 
@@ -234,8 +234,8 @@ const EventDetailScreen = () => {
 // --- 6. ADD NEW STYLES ---
 const styles = StyleSheet.create({
     // ... existing styles
-    container: { flex: 1, backgroundColor: '#f8f9fa' },
-    centered: { flex: 1, justifyContent: 'center', alignItems: 'center' ,  backgroundColor: '#f8f9fa', },
+    container: { flex: 1, backgroundColor: '#FAFAF9' },
+    centered: { flex: 1, justifyContent: 'center', alignItems: 'center' ,  backgroundColor: '#FAFAF9', },
     scrollContainer: { paddingBottom: 100 }, // Increased padding for button
     header: { backgroundColor: 'white', padding: 20, borderBottomWidth: 1, borderBottomColor: '#eee' },
     title: { fontSize: 28, fontWeight: 'bold', color: '#333' },
@@ -247,8 +247,8 @@ const styles = StyleSheet.create({
     detailItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', padding: 15, borderRadius: 10, marginBottom: 10 },
     detailText: { fontSize: 16, marginLeft: 15, color: '#333', flex: 1 },
     // Footer and Button Styles
-    footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, backgroundColor: '#f8f9fa', borderTopWidth: 1, borderColor: '#eee' },
-    registerButton: { backgroundColor: '#5a33a3', padding: 18, borderRadius: 12, alignItems: 'center' },
+    footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, backgroundColor: '#FAFAF9', borderTopWidth: 1, borderColor: '#eee' },
+    registerButton: { backgroundColor: '#18181B', padding: 18, borderRadius: 12, alignItems: 'center' },
     registerButtonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
     disabledButton: { backgroundColor: '#a991d4' },
     // Modal Styles
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     teamItem: { padding: 15, borderBottomWidth: 1, borderBottomColor: '#eee' },
     teamName: { fontSize: 18 },
     noTeamsText: { textAlign: 'center', fontSize: 16, color: 'gray', marginVertical: 20 },
-    modalButton: { backgroundColor: '#5a33a3', padding: 15, borderRadius: 10, alignItems: 'center', marginTop: 10 },
+    modalButton: { backgroundColor: '#18181B', padding: 15, borderRadius: 10, alignItems: 'center', marginTop: 10 },
     modalButtonText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
     cancelButton: { backgroundColor: 'gray' },
 });

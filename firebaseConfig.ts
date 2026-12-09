@@ -9,15 +9,24 @@ import { getStorage } from "firebase/storage";
 
 // Your web app's Firebase configuration
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// Values come from .env (see .env.example). Expo only inlines EXPO_PUBLIC_* vars,
+// and only when referenced as process.env.EXPO_PUBLIC_NAME (no destructuring).
 const firebaseConfig = {
-  apiKey: "AIzaSyDYuwUUO3vKjvtnLxDBKzeZz6ITMT91Fp8",
-  authDomain: "hackcarnival.firebaseapp.com",
-  projectId: "hackcarnival",
-  storageBucket: "hackcarnival.firebasestorage.app",
-  messagingSenderId: "657635882696",
-  appId: "1:657635882696:web:010771147633abd16297fd",
-  measurementId: "G-FZT6P7WC2C"
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+  measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
+
+const missing = Object.entries(firebaseConfig)
+  .filter(([key, value]) => !value && key !== 'measurementId')
+  .map(([key]) => key);
+if (missing.length) {
+  throw new Error(`Missing Firebase config in .env: ${missing.join(', ')}. Copy .env.example to .env and fill it in.`);
+}
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);

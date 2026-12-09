@@ -120,7 +120,7 @@ const CreateTeamScreen = () => {
         ))}
 
         <TouchableOpacity onPress={addMember} style={styles.addButton}>
-            <Ionicons name="add-circle-outline" size={22} color="#5a33a3" />
+            <Ionicons name="add-circle-outline" size={22} color="#18181B" />
             <Text style={styles.addButtonText}>Add Another Member</Text>
         </TouchableOpacity>
 
@@ -140,7 +140,7 @@ const CreateTeamScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f8f9fa',
+        backgroundColor: '#FAFAF9',
     },
     scrollContainer: {
         padding: 20,
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 28,
         fontWeight: 'bold',
-        color: '#5a33a3',
+        color: '#18181B',
         textAlign: 'center',
     },
     subtitle: {
@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
     membersHeader: {
         fontSize: 20,
         fontWeight: 'bold',
-        color: '#5a33a3',
+        color: '#18181B',
         marginBottom: 10,
     },
     memberContainer: {
@@ -216,12 +216,12 @@ const styles = StyleSheet.create({
     },
     addButtonText: {
         marginLeft: 8,
-        color: '#5a33a3',
+        color: '#18181B',
         fontWeight: 'bold',
         fontSize: 16,
     },
     saveButton: {
-        backgroundColor: '#5a33a3',
+        backgroundColor: '#18181B',
         padding: 18,
         margin: 20,
         borderRadius: 12,

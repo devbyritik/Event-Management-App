@@ -42,7 +42,7 @@ const MyTeamsScreen = () => {
     if (loading) {
         return (
             <View style={styles.centered}>
-                <ActivityIndicator size="large" color="#5a33a3" />
+                <ActivityIndicator size="large" color="#18181B" />
             </View>
         );
     }
@@ -51,7 +51,7 @@ const MyTeamsScreen = () => {
     const renderTeamItem = ({ item }) => (
         <TouchableOpacity style={styles.teamCard} onPress={() => {/* Navigate to team details later */}}>
             <View style={styles.teamInfo}>
-                <Ionicons name="people-circle-outline" size={40} color="#5a33a3" />
+                <Ionicons name="people-circle-outline" size={40} color="#18181B" />
                 <View style={styles.teamText}>
                     <Text style={styles.teamName}>{item.teamName}</Text>
                     <Text style={styles.teamMeta}>
@@ -88,7 +88,7 @@ const MyTeamsScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f8f9fa',
+        backgroundColor: '#FAFAF9',
     },
     centered: {
         flex: 1,
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     },
     createButton: {
         marginTop: 20,
-        backgroundColor: '#5a33a3',
+        backgroundColor: '#18181B',
         paddingVertical: 12,
         paddingHorizontal: 24,
         borderRadius: 10,

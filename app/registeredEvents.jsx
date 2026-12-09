@@ -58,14 +58,14 @@ const RegisteredEventsScreen = () => {
     if (loading) {
         return (
             <View style={styles.centered}>
-                <ActivityIndicator size="large" color="#5a33a3" />
+                <ActivityIndicator size="large" color="#18181B" />
             </View>
         );
     }
 
     const renderEventItem = ({ item }) => (
         <View style={styles.card}>
-            <Ionicons name="calendar-outline" size={30} color="#5a33a3" />
+            <Ionicons name="calendar-outline" size={30} color="#18181B" />
             <View style={styles.cardTextContainer}>
                 <Text style={styles.eventName}>{item.eventName}</Text>
                 <Text style={styles.date}>
@@ -114,8 +114,8 @@ const RegisteredEventsScreen = () => {
 };
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8f9fa' },
-    centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#f8f9fa' },
+    container: { flex: 1, backgroundColor: '#FAFAF9' },
+    centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#FAFAF9' },
     section: { padding: 16 },
     sectionTitle: { fontSize: 22, fontWeight: 'bold', color: '#333', marginBottom: 16 },
     emptyText: { fontSize: 18, color: 'gray', marginTop: 16, textAlign: 'center' },
