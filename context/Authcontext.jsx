@@ -1,62 +1,71 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { auth, db } from '../firebaseConfig';
 
 const AuthContext = createContext();
+
+// Builds the app's user object from the Firebase user + their Firestore profile.
+const toUser = (firebaseUser, data) =>
+  data ? { uid: firebaseUser.uid, ...data } : { uid: firebaseUser.uid, email: firebaseUser.email, role: 'user' };
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // --- Function to fetch the user's profile from Firestore ---
-  const fetchUserData = async (firebaseUser) => {
-    if (firebaseUser) {
-      const docRef = doc(db, "users", firebaseUser.uid);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        setUser({ uid: firebaseUser.uid, ...docSnap.data() });
-      } else {
-        setUser(firebaseUser);
-      }
-    } else {
-      setUser(null);
-    }
-  };
-
-  // --- Effect to listen for authentication state changes ---
+  // Listen to auth state, and while signed in keep a LIVE listener on the
+  // user's profile — so when an admin changes someone's role or department,
+  // the change shows up in the app immediately.
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      await fetchUserData(firebaseUser);
-      setLoading(false);
+    let unsubscribeProfile = null;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = null;
+      }
+      if (!firebaseUser) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+      // Set a basic user IMMEDIATELY so the auth gate never sees "signed in but
+      // user is null" while the Firestore profile is still loading (that race
+      // used to bounce people back to the login screen on their first attempt).
+      setUser((prev) => (prev?.uid === firebaseUser.uid ? prev : toUser(firebaseUser, null)));
+      unsubscribeProfile = onSnapshot(
+        doc(db, 'users', firebaseUser.uid),
+        (snap) => {
+          setUser(toUser(firebaseUser, snap.exists() ? snap.data() : null));
+          setLoading(false);
+        },
+        (error) => {
+          console.error('Profile listener error:', error);
+          setUser(toUser(firebaseUser, null));
+          setLoading(false);
+        }
+      );
     });
-    return () => unsubscribe();
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeProfile) unsubscribeProfile();
+    };
   }, []);
 
-  // --- The NEW function to manually refresh user data ---
+  // Manual refresh (still used after sign-up / profile edits).
   const refreshUserData = useCallback(async () => {
     const currentUser = auth.currentUser;
-    if (currentUser) {
-      // Re-fetch the data from Firestore
-      await fetchUserData(currentUser);
-    }
+    if (!currentUser) return;
+    const snap = await getDoc(doc(db, 'users', currentUser.uid));
+    setUser(toUser(currentUser, snap.exists() ? snap.data() : null));
   }, []);
 
-
-  const value = {
-    user,
-    loading,
-    refreshUserData, // <-- Now we provide the function to the rest of the app
-  };
-
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={{ user, loading, refreshUserData }}>
       {children}
     </AuthContext.Provider>
   );
 };
 
-export const useAuth = () => {
-  return useContext(AuthContext);
-};
-
+export const useAuth = () => useContext(AuthContext);

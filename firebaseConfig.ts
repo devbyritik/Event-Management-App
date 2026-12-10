@@ -40,6 +40,6 @@ const auth = getAuth(app);
 const storage = getStorage(app);
 
 // Export the instances to be used in other parts of the app
-export { db, auth, storage };
+export { db, auth, storage, firebaseConfig };
 
 // module.exports = { firebaseConfig };

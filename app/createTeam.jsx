@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert,ScrollView, StyleSheet, Text, TextInput, Touch
 import { SafeAreaView } from 'react-native-safe-area-context';
 // --- Import Firebase services and auth hook ---
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 
@@ -73,39 +74,59 @@ const CreateTeamScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContainer}>
-        {/* <Text style={styles.title}>Create a New Team</Text> */}
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
+        <View style={styles.introIcon}>
+          <Ionicons name="people" size={28} color={Brand.primary} />
+        </View>
         <Text style={styles.subtitle}>Assemble your squad for the next big event!</Text>
         
+        <Text style={styles.label}>Team Name</Text>
         <View style={styles.inputContainer}>
             <TextInput
             style={styles.input}
             placeholder="Enter Team Name"
+            placeholderTextColor={Brand.placeholder}
+            selectionColor={Brand.primary}
             value={teamName}
             onChangeText={setTeamName}
             required
             />
         </View>
 
-        <Text style={styles.membersHeader}>Team Members</Text>
+        <View style={styles.membersHeaderRow}>
+          <Text style={styles.membersHeader}>Team Members</Text>
+          <View style={styles.countPill}>
+            <Text style={styles.countPillText}>{members.length}</Text>
+          </View>
+        </View>
 
         {members.map((member, index) => (
           <View key={index} style={styles.memberContainer}>
+            <View style={styles.memberTitleRow}>
+              <View style={styles.memberBadge}>
+                <Text style={styles.memberBadgeText}>{index + 1}</Text>
+              </View>
+              <Text style={styles.memberTitle}>Member {index + 1}</Text>
+            </View>
             <View style={styles.memberInputRow}>
-              <Ionicons name="person-outline" size={20} color="gray" style={styles.icon} />
+              <Ionicons name="person-outline" size={18} color={Brand.textSubtle} style={styles.icon} />
               <TextInput
                 style={styles.memberInput}
                 placeholder={`Member ${index + 1} Name`}
+                placeholderTextColor={Brand.placeholder}
+                selectionColor={Brand.primary}
                 value={member.name}
                 onChangeText={(text) => handleMemberChange(text, index, 'name')}
               />
             </View>
-            <View style={styles.memberInputRow}>
-                <Ionicons name="call-outline" size={20} color="gray" style={styles.icon} />
+            <View style={[styles.memberInputRow, { marginBottom: 0 }]}>
+                <Ionicons name="call-outline" size={18} color={Brand.textSubtle} style={styles.icon} />
                 <TextInput
                     style={styles.memberInput}
                     placeholder={`Member ${index + 1} Contact`}
+                    placeholderTextColor={Brand.placeholder}
+                    selectionColor={Brand.primary}
                     value={member.contact}
                     onChangeText={(text) => handleMemberChange(text, index, 'contact')}
                     keyboardType="phone-pad"
@@ -113,26 +134,28 @@ const CreateTeamScreen = () => {
             </View>
             {members.length > 1 && (
               <TouchableOpacity onPress={() => removeMember(index)} style={styles.removeButton}>
-                <Ionicons name="trash-outline" size={20} color="#e91e63" />
+                <Ionicons name="trash-outline" size={18} color={Brand.error} />
               </TouchableOpacity>
             )}
           </View>
         ))}
 
         <TouchableOpacity onPress={addMember} style={styles.addButton}>
-            <Ionicons name="add-circle-outline" size={22} color="#18181B" />
+            <Ionicons name="add-circle-outline" size={22} color={Brand.primary} />
             <Text style={styles.addButtonText}>Add Another Member</Text>
         </TouchableOpacity>
 
       </ScrollView>
 
-       <TouchableOpacity style={styles.saveButton} onPress={handleSaveTeam} disabled={loading}>
+      <View style={styles.footer}>
+       <TouchableOpacity style={styles.saveButton} onPress={handleSaveTeam} disabled={loading} activeOpacity={0.85}>
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={Brand.onPrimary} />
           ) : (
             <Text style={styles.saveButtonText}>Save Team</Text>
           )}
         </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 };
@@ -140,97 +163,172 @@ const CreateTeamScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FAFAF9',
+        backgroundColor: Brand.canvas,
     },
     scrollContainer: {
         padding: 20,
     },
-    title: {
-        fontSize: 28,
-        fontWeight: 'bold',
-        color: '#18181B',
-        textAlign: 'center',
+    introIcon: {
+        alignSelf: 'center',
+        width: 60,
+        height: 60,
+        borderRadius: 30,
+        backgroundColor: Brand.primarySoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 12,
     },
     subtitle: {
-        fontSize: 16,
-        color: 'gray',
+        fontSize: 15,
+        color: Brand.textMuted,
         textAlign: 'center',
-        marginBottom: 30,
+        marginBottom: 26,
+    },
+    label: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: Brand.text,
+        marginBottom: 8,
     },
     inputContainer: {
-        marginBottom: 20,
+        marginBottom: 24,
     },
     input: {
-        backgroundColor: 'white',
-        padding: 15,
-        borderRadius: 10,
-        fontSize: 16,
-        borderWidth: 1,
-        borderColor: '#ddd',
+        backgroundColor: Brand.surface,
+        paddingHorizontal: 14,
+        paddingVertical: 13,
+        borderRadius: Radius.md,
+        fontSize: 15.5,
+        color: Brand.text,
+        borderWidth: 1.5,
+        borderColor: Brand.inputBorder,
+    },
+    membersHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 12,
     },
     membersHeader: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: '#18181B',
-        marginBottom: 10,
+        fontSize: 18,
+        fontWeight: '800',
+        color: Brand.text,
+        letterSpacing: -0.2,
+    },
+    countPill: {
+        marginLeft: 8,
+        backgroundColor: Brand.primarySoft,
+        paddingHorizontal: 9,
+        paddingVertical: 2,
+        borderRadius: Radius.pill,
+    },
+    countPillText: {
+        color: Brand.primary,
+        fontWeight: '800',
+        fontSize: 12.5,
     },
     memberContainer: {
-        backgroundColor: 'white',
-        borderRadius: 10,
-        padding: 15,
-        marginBottom: 15,
+        backgroundColor: Brand.surface,
+        borderRadius: Radius.lg,
+        padding: 16,
+        marginBottom: 14,
         borderWidth: 1,
-        borderColor: '#ddd',
+        borderColor: Brand.border,
         position: 'relative',
+        ...Shadow.sm,
+    },
+    memberTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    memberBadge: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: Brand.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 8,
+    },
+    memberBadgeText: {
+        color: Brand.onPrimary,
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    memberTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: Brand.text,
     },
     memberInputRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        borderBottomWidth: 1,
-        borderBottomColor: '#eee',
-        paddingVertical: 5,
+        backgroundColor: Brand.surfaceAlt,
+        borderRadius: Radius.md,
+        paddingHorizontal: 12,
         marginBottom: 10,
     },
     icon: {
-        marginRight: 10,
+        marginRight: 8,
     },
     memberInput: {
         flex: 1,
-        fontSize: 16,
-        height: 40,
+        fontSize: 15,
+        height: 46,
+        color: Brand.text,
     },
     removeButton: {
         position: 'absolute',
-        top: 10,
-        right: 10,
-        padding: 5,
+        top: 12,
+        right: 12,
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: Brand.errorBg,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     addButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#e8e6ff',
-        paddingVertical: 12,
-        borderRadius: 10,
-        marginTop: 10,
+        backgroundColor: Brand.primarySoft,
+        borderWidth: 1.5,
+        borderColor: Brand.primaryBorder,
+        borderStyle: 'dashed',
+        paddingVertical: 14,
+        borderRadius: Radius.md,
+        marginTop: 4,
     },
     addButtonText: {
         marginLeft: 8,
-        color: '#18181B',
-        fontWeight: 'bold',
-        fontSize: 16,
+        color: Brand.primary,
+        fontWeight: '700',
+        fontSize: 15,
+    },
+    footer: {
+        paddingHorizontal: 20,
+        paddingTop: 12,
+        paddingBottom: 12,
+        backgroundColor: Brand.surface,
+        borderTopWidth: 1,
+        borderTopColor: Brand.border,
     },
     saveButton: {
-        backgroundColor: '#18181B',
-        padding: 18,
-        margin: 20,
-        borderRadius: 12,
+        backgroundColor: Brand.primary,
+        paddingVertical: 16,
+        borderRadius: Radius.md,
         alignItems: 'center',
+        shadowColor: Brand.primary,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.3,
+        shadowRadius: 12,
+        elevation: 5,
     },
     saveButtonText: {
-        color: 'white',
-        fontSize: 18,
-        fontWeight: 'bold',
+        color: Brand.onPrimary,
+        fontSize: 17,
+        fontWeight: '700',
     },
 });
 

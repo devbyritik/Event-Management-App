@@ -5,6 +5,8 @@ import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import AuthInput from '../../components/auth/AuthInput';
+import ChipSelect from '../../components/ChipSelect';
+import OrgPicker from '../../components/OrgPicker';
 import AuthLayout from '../../components/auth/AuthLayout';
 import GradientButton from '../../components/auth/GradientButton';
 import { Brand } from '../../constants/brand';
@@ -25,8 +27,8 @@ const passwordScore = (pw) => {
 const STRENGTH = [
   { label: '',       color: Brand.border },
   { label: 'WEAK',   color: Brand.error },
-  { label: 'FAIR',   color: '#B4793A' },
-  { label: 'GOOD',   color: '#4F5A77' },
+  { label: 'FAIR',   color: Brand.warning },
+  { label: 'GOOD',   color: Brand.info },
   { label: 'STRONG', color: Brand.success },
 ];
 
@@ -59,6 +61,8 @@ export default function SignUpScreen() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [org, setOrg] = useState({ orgId: '', orgName: '', chosen: false, departments: [] });
+  const [department, setDepartment] = useState('');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -76,6 +80,8 @@ export default function SignUpScreen() {
     if (!id) next.instituteId = 'Enter your Institute ID';
     else if (!/^[A-Za-z0-9._-]+$/.test(id)) next.instituteId = 'Use only letters, numbers, dot, dash or underscore';
     if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
+    if (!org.chosen) next.org = 'Choose your organisation, or External / Independent';
+    else if (org.orgId && !department) next.department = 'Choose your department';
     if (password.length < 6) next.password = 'Password must be at least 6 characters';
     if (!confirmPassword) next.confirmPassword = 'Re-enter your password';
     else if (password !== confirmPassword) next.confirmPassword = "Passwords don't match";
@@ -102,6 +108,9 @@ export default function SignUpScreen() {
         instituteId: id,
         email,
         phoneNumber: normalizeIndianMobile(phoneNumber),
+        orgId: org.orgId,
+        orgName: org.orgId ? org.orgName : '',
+        department: org.orgId ? department : '',
         role: 'user',
       });
 
@@ -166,6 +175,33 @@ export default function SignUpScreen() {
         submitBehavior="submit"
         error={errors.phoneNumber}
       />
+      <View style={styles.deptBlock}>
+        <OrgPicker
+          label="College / Organisation"
+          placeholder="Choose, or pick External / Independent"
+          value={org}
+          error={errors.org}
+          onChange={(o) => { setOrg(o); setDepartment(''); setErrors((e) => ({ ...e, org: undefined, department: undefined })); }}
+        />
+        {org.orgId ? (
+          <>
+            <Text style={styles.deptLabel}>Department</Text>
+            {org.departments?.length ? (
+              <ChipSelect
+                size="sm"
+                options={org.departments}
+                value={department}
+                onChange={(d) => { setDepartment(d); if (errors.department) setErrors((e) => ({ ...e, department: undefined })); }}
+              />
+            ) : (
+              <Text style={styles.deptHint}>This organisation has no departments yet. Ask its admin to add them.</Text>
+            )}
+            {errors.department ? <Text style={styles.deptError}>{errors.department}</Text> : null}
+          </>
+        ) : org.chosen ? (
+          <Text style={styles.deptHint}>You can join events from every organisation as an external participant.</Text>
+        ) : null}
+      </View>
       <AuthInput
         ref={passwordRef}
         label="Password"
@@ -220,21 +256,25 @@ export default function SignUpScreen() {
 }
 
 const styles = StyleSheet.create({
+  deptBlock: { marginBottom: 18 },
+  deptLabel: { fontSize: 13, fontWeight: '600', color: Brand.text, marginBottom: 10 },
+  deptHint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: -6, lineHeight: 18 },
+  deptError: { color: Brand.error, fontSize: 12.5, marginTop: 8, marginLeft: 2 },
   meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginLeft: 2 },
   meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
-  meterBar: { flex: 1, height: 3, borderRadius: 2 },
+  meterBar: { flex: 1, height: 4, borderRadius: 2 },
   meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
   formError: {
     backgroundColor: Brand.errorBg,
-    borderRadius: 10,
-    paddingVertical: 11,
+    borderRadius: 12,
+    paddingVertical: 12,
     paddingHorizontal: 14,
     marginBottom: 16,
-    borderLeftWidth: 3,
-    borderLeftColor: Brand.error,
+    borderWidth: 1,
+    borderColor: Brand.errorSoft,
   },
   formErrorText: { color: Brand.error, fontSize: 13.5 },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 24, flexWrap: 'wrap' },
   footerText: { color: Brand.textMuted, fontSize: 14 },
-  footerLink: { color: Brand.text, fontSize: 14, fontWeight: '700' },
+  footerLink: { color: Brand.primary, fontSize: 14, fontWeight: '700' },
 });

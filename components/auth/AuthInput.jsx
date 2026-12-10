@@ -3,9 +3,8 @@ import { forwardRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brand } from '../../constants/brand';
 
-// Editorial input: small uppercase label above a clean bordered field,
-// no leading icon (icons on every field read as noisy). The border darkens
-// to near-black on focus — no purple, no glow.
+// Clean input: small label above a soft bordered field. The border turns
+// indigo on focus and the field background lifts to white.
 // Styles are declared outside render and the border color is the only
 // per-render style change on the field, to minimise layout thrashing that
 // can dismiss the Android keyboard.
@@ -17,17 +16,18 @@ const AuthInput = forwardRef(function AuthInput(
   const [hidden, setHidden] = useState(secure);
 
   const borderColor = error ? Brand.error : focused ? Brand.borderFocus : Brand.inputBorder;
+  const backgroundColor = focused || error ? Brand.surface : Brand.surfaceAlt;
 
   return (
     <View style={[styles.wrapper, style]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View style={[styles.field, { borderColor }]}>
+      <View style={[styles.field, { borderColor, backgroundColor }]}>
         <TextInput
           ref={ref}
           style={styles.input}
           placeholderTextColor={Brand.placeholder}
-          selectionColor={Brand.text}
-          cursorColor={Brand.text}
+          selectionColor={Brand.primary}
+          cursorColor={Brand.primary}
           secureTextEntry={hidden}
           underlineColorAndroid="transparent"
           onFocus={(e) => { setFocused(true); onFocus?.(e); }}
@@ -54,21 +54,19 @@ export default AuthInput;
 const styles = StyleSheet.create({
   wrapper: { marginBottom: 16 },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Brand.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    color: Brand.text,
     marginBottom: 8,
-    letterSpacing: 1.3,
-    textTransform: 'uppercase',
+    letterSpacing: 0.1,
   },
   field: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
+    borderRadius: 12,
+    borderWidth: 1.5,
     paddingHorizontal: 14,
-    height: 50,
-    backgroundColor: Brand.surface,
+    height: 52,
   },
   input: {
     flex: 1,

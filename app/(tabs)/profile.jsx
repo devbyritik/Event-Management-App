@@ -1,194 +1,197 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { signOut } from 'firebase/auth';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  Linking,
-} from "react-native";
+import RoleBadge from '../../components/RoleBadge';
+import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
+import { canApproveEvents, canCreateEvents, canReviewRequests, isOrgAdmin, isSysAdmin } from '../../constants/roles';
+import { useAuth } from '../../context/Authcontext';
+import { auth, db } from '../../firebaseConfig';
+import { getMyRank } from '../../lib/leaderboard';
 
-// --- Import the custom hook and Firebase services ---
-import { signOut } from "firebase/auth";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { useAuth } from "../../context/Authcontext";
-import { auth, db } from "../../firebaseConfig";
+// Colored rounded-square icon used in the profile menu rows.
+const MenuIcon = ({ name, color = Brand.primary, bg = Brand.primarySoft }) => (
+  <View style={[styles.menuIcon, { backgroundColor: bg }]}>
+    <Ionicons name={name} size={20} color={color} />
+  </View>
+);
+
+const MenuItem = ({ icon, color, bg, label, sub, onPress, last }) => (
+  <TouchableOpacity style={[styles.menuItem, last && styles.menuItemLast]} onPress={onPress} activeOpacity={0.7}>
+    <MenuIcon name={icon} color={color} bg={bg} />
+    <View style={{ flex: 1, marginLeft: 14 }}>
+      <Text style={styles.menuItemText}>{label}</Text>
+      {sub ? <Text style={styles.menuItemSub}>{sub}</Text> : null}
+    </View>
+    <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+  </TouchableOpacity>
+);
 
 const ProfileScreen = () => {
   const { user, loading } = useAuth();
   const router = useRouter();
 
   const [teamCount, setTeamCount] = useState(0);
-  // --- 1. State to hold the count of user's certificates ---
   const [certificateCount, setCertificateCount] = useState(0);
   const [eventsJoinedCount, setEventsJoinedCount] = useState(0);
+  const [rank, setRank] = useState(null);
+  const uid = user?.uid;
 
-  // --- Effect to fetch the number of teams in real-time ---
   useEffect(() => {
     if (!user) return;
-
-    const teamsQuery = query(collection(db, "teams"), where("leaderId", "==", user.uid));
-    
-    const unsubscribeTeams = onSnapshot(teamsQuery, (snapshot) => {
-      setTeamCount(snapshot.size);
-    });
-
-    // --- 2. Effect to fetch the number of certificates in real-time ---
-    // Assuming certificates are stored in a "certificates" collection
-    // and each document has a "userId" field.
-    const certsQuery = query(collection(db, "certificates"), where("userId", "==", user.uid));
-
-    const unsubscribeCerts = onSnapshot(certsQuery, (snapshot) => {
-        setCertificateCount(snapshot.size);
-    });
-     const regsQuery = query(collection(db, "registrations"), where("userId", "==", user.uid));
-    const unsubscribeRegs = onSnapshot(regsQuery, (snapshot) => {
-        setEventsJoinedCount(snapshot.size); // snapshot.size se total count mil jaayega
-    });
-
-    // Clean up both listeners when the component unmounts
-    return () => {
-        unsubscribeTeams();
-        unsubscribeCerts();
-        unsubscribeRegs(); 
-    };
+    const unsubTeams = onSnapshot(query(collection(db, 'teams'), where('leaderId', '==', user.uid)), (s) => setTeamCount(s.size));
+    const unsubCerts = onSnapshot(query(collection(db, 'certificates'), where('userId', '==', user.uid)), (s) => setCertificateCount(s.size));
+    const unsubRegs = onSnapshot(query(collection(db, 'registrations'), where('userId', '==', user.uid)), (s) => setEventsJoinedCount(s.size));
+    return () => { unsubTeams(); unsubCerts(); unsubRegs(); };
   }, [user]);
 
+  // Refresh rank each time the tab is opened.
+  useFocusEffect(useCallback(() => {
+    if (!uid) return;
+    getMyRank(uid).then(setRank).catch((e) => console.error('Rank error:', e));
+  }, [uid]));
 
-  const handleLogout = async () => {
-    try {
-      await signOut(auth);
-      router.replace("/(auth)/login");
-    } catch (error) {
-      console.error("Logout Error:", error);
-      Alert.alert(
-        "Logout Failed",
-        "An error occurred while logging out. Please try again."
-      );
-    }
-  };
-   const handleHelpPress = async () => {
-        const email = 'support@heckfest.app'; // Aapki support email
-        const subject = 'HeckFest App Support Request';
-        const url = `mailto:${email}?subject=${subject}`;
-
-        // Check if the user has an email app
-        const canOpen = await Linking.canOpenURL(url);
-
-        if (canOpen) {
-            await Linking.openURL(url);
-        } else {
-            Alert.alert(
-                "Cannot Open Email",
-                "Please send an email to support@heckfest.app for assistance."
-            );
+  const handleLogout = () => {
+    Alert.alert('Log out?', 'You will need to sign in again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log out', style: 'destructive', onPress: async () => {
+        try {
+          await signOut(auth);
+          router.replace('/(auth)/login');
+        } catch (error) {
+          console.error('Logout Error:', error);
+          Alert.alert('Logout Failed', 'An error occurred while logging out. Please try again.');
         }
-    };
+      } },
+    ]);
+  };
+
+  const handleHelpPress = async () => {
+    const url = 'mailto:support@heckfest.app?subject=HeckFest App Support Request';
+    if (await Linking.canOpenURL(url)) await Linking.openURL(url);
+    else Alert.alert('Cannot Open Email', 'Please send an email to support@heckfest.app for assistance.');
+  };
 
   if (loading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#18181B" />
-      </View>
-    );
+    return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
 
   if (!user) {
     return (
       <View style={styles.centered}>
-        <Text>No user profile found. Please log in.</Text>
-        <TouchableOpacity
-          onPress={() => router.replace("/(auth)/login")}
-          style={styles.loginButton}
-        >
+        <Ionicons name="person-circle-outline" size={64} color={Brand.borderStrong} />
+        <Text style={styles.centeredText}>No user profile found. Please log in.</Text>
+        <TouchableOpacity onPress={() => router.replace('/(auth)/login')} style={styles.loginButton}>
           <Text style={styles.loginButtonText}>Go to Login</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
+  const name = user.fullName || 'User';
+  const staff = canCreateEvents(user.role);
+
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View style={styles.profileHeader}>
-          <Image
-            source={{
-              uri: `https://ui-avatars.com/api/?name=${user.fullName.replace(
-                " ",
-                "+"
-              )}&background=5a33a3&color=fff&size=128`,
-            }}
-            style={styles.avatar}
-          />
-          <Text style={styles.userName}>{user.fullName}</Text>
-          <Text style={styles.userId}>{user.instituteId}</Text>
-        </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
+        {/* Profile card: identity + all stats together */}
+        <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.profileCard}>
+          <View style={styles.headerGlow} pointerEvents="none" />
+          <View style={styles.identityRow}>
+            <View style={styles.avatarRing}>
+              <Image
+                source={{ uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=4F46E5&color=fff&size=128` }}
+                style={styles.avatar}
+              />
+            </View>
+            <View style={{ flex: 1, marginLeft: 14 }}>
+              <Text style={styles.userName} numberOfLines={1}>{name}</Text>
+              <View style={styles.idRow}>
+                <Ionicons name="id-card-outline" size={13} color={Brand.heroTextMuted} />
+                <Text style={styles.userId} numberOfLines={1}>{user.instituteId || user.email}</Text>
+              </View>
+              <View style={styles.orgRow}>
+                <Ionicons name={user.orgId ? 'business-outline' : 'globe-outline'} size={13} color={Brand.heroTextMuted} />
+                <Text style={styles.userId} numberOfLines={1}>{user.orgName || (isSysAdmin(user.role) ? 'Platform' : 'External user')}</Text>
+              </View>
+              <View style={styles.badgeRow}>
+                <RoleBadge role={user.role} onDark />
+                {user.department ? (
+                  <View style={styles.deptPill}><Text style={styles.deptText} numberOfLines={1}>{user.department}</Text></View>
+                ) : null}
+              </View>
+            </View>
+          </View>
 
-        <View style={styles.statsContainer}>
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>
-              {eventsJoinedCount}
+          <View style={styles.statsRow}>
+            {[
+              [eventsJoinedCount, 'Events Joined', () => router.push('/registeredEvents')],
+              [teamCount, 'My Teams', () => router.push('/myTeams')],
+              [certificateCount, 'Certificates', () => router.push('/myCertificates')],
+            ].map(([value, label, onPress], i) => (
+              <TouchableOpacity key={label} style={[styles.statBox, i > 0 && styles.statDivider]} onPress={onPress} activeOpacity={0.7}>
+                <Text style={styles.statNumber}>{value}</Text>
+                <Text style={styles.statLabel}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <TouchableOpacity style={styles.rankRow} onPress={() => router.push('/leaderboard')} activeOpacity={0.8}>
+            <Ionicons name="trophy" size={18} color={Brand.heroAccent} />
+            <Text style={styles.rankText}>
+              Rank <Text style={styles.rankStrong}>{rank ? `#${rank.rank}` : '—'}</Text>
+              {'  ·  '}
+              <Text style={styles.rankStrong}>{rank?.points ?? 0}</Text> points
             </Text>
-            <Text style={styles.statLabel}>Events Joined</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>{teamCount}</Text>
-            <Text style={styles.statLabel}>My Teams</Text>
-          </View>
-          <View style={styles.statBox}>
-            {/* --- 3. Show dynamic certificate count --- */}
-            <Text style={styles.statNumber}>{certificateCount}</Text>
-            <Text style={styles.statLabel}>Certificates</Text>
-          </View>
+            <Ionicons name="chevron-forward" size={16} color={Brand.heroTextMuted} />
+          </TouchableOpacity>
+        </LinearGradient>
+
+        <Text style={styles.menuHeading}>MY ACTIVITY</Text>
+        <View style={styles.menuContainer}>
+          <MenuItem icon="calendar-outline" label="My Registered Events" onPress={() => router.push('/registeredEvents')} />
+          <MenuItem icon="people-outline" color={Brand.violet} bg={Brand.violetSoft} label="My Teams" onPress={() => router.push('/myTeams')} />
+          <MenuItem icon="ribbon-outline" color={Brand.success} bg={Brand.successSoft} label="My Certificates" onPress={() => router.push('/myCertificates')} />
+          <MenuItem icon="trophy-outline" color={Brand.accentText} bg={Brand.accentSoft} label="Leaderboard" sub="See where you stand" onPress={() => router.push('/leaderboard')} last />
         </View>
 
+        <Text style={styles.menuHeading}>EVENTS</Text>
         <View style={styles.menuContainer}>
-          <TouchableOpacity style={styles.menuItem}>
-            <Ionicons name="calendar-outline" size={24} color="#18181B" />
-            <Text style={styles.menuItemText} onPress={() => router.push('/registeredEvents')}>My Registered Events</Text>
-            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-          </TouchableOpacity>
+          {canReviewRequests(user.role) ? (
+            <MenuItem icon="file-tray-full-outline" color={Brand.info} bg={Brand.infoSoft} label="Review Event Requests"
+              sub={isSysAdmin(user.role) ? 'From external users' : isOrgAdmin(user.role) ? `From all departments of ${user.orgName || 'your organisation'}` : `From ${user.department || 'your department'}`}
+              onPress={() => router.push('/eventRequests')} />
+          ) : (
+            <MenuItem icon="paper-plane-outline" color={Brand.info} bg={Brand.infoSoft} label="My Event Requests" sub={user.orgId ? 'Pitch an event to your Head' : 'Pitch an event to the platform admins'} onPress={() => router.push('/eventRequests')} />
+          )}
+          {staff && (
+            <MenuItem icon="construct-outline" label="Manage Events" sub="Publish results & certificates" onPress={() => router.push('/manageEvents')} />
+          )}
+          {canApproveEvents(user.role) && (
+            <MenuItem icon="shield-checkmark-outline" color={Brand.error} bg={Brand.errorBg} label="Admin Panel" sub="Approvals, users & roles" onPress={() => router.push('/admin')} />
+          )}
+          {isSysAdmin(user.role) && (
+            <MenuItem icon="business-outline" color={Brand.accentText} bg={Brand.accentSoft} label="Organisations" sub="Colleges, schools & companies" onPress={() => router.push('/organizations')} />
+          )}
+          {isOrgAdmin(user.role) && user.orgId ? (
+            <MenuItem icon="business-outline" color={Brand.accentText} bg={Brand.accentSoft} label={user.orgName || 'My Organisation'} sub="Departments & staff" onPress={() => router.push(`/organization/${user.orgId}`)} />
+          ) : null}
+          <MenuItem icon="add-circle-outline" color={Brand.success} bg={Brand.successSoft} label={staff ? 'Create Event' : 'Request an Event'} onPress={() => router.push('/organizeEvent')} last />
+        </View>
 
-          <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/myTeams')}>
-            <Ionicons name="people-outline" size={24} color="#18181B" />
-            <Text style={styles.menuItemText}>My Teams</Text>
-            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/myCertificates')}>
-            <Ionicons name="ribbon-outline" size={24} color="#18181B" />
-            <Text style={styles.menuItemText}>My Certificates</Text>
-            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/accountSettings')}
-            >
-            <Ionicons name="settings-outline" size={24} color="#18181B" />
-            <Text style={styles.menuItemText}>Account Settings</Text>
-            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-          </TouchableOpacity>
-           {user?.role === 'admin' && (
-                        <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/admin')}>
-                            <Ionicons name="shield-checkmark-outline" size={24} color="#18181B" />
-                            <Text style={styles.menuItemText}>Admin Panel</Text>
-                            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-                        </TouchableOpacity>
-            )}
-          <TouchableOpacity style={styles.menuItem} onPress={handleHelpPress}>
-            <Ionicons name="help-circle-outline" size={24} color="#18181B" />
-            <Text style={styles.menuItemText}>Help & Support</Text>
-            <Ionicons name="chevron-forward-outline" size={22} color="gray" />
-          </TouchableOpacity>
+        <Text style={styles.menuHeading}>ACCOUNT</Text>
+        <View style={styles.menuContainer}>
+          <MenuItem icon="settings-outline" color={Brand.textMuted} bg={Brand.surfaceAlt} label="Account Settings" onPress={() => router.push('/accountSettings')} />
+          <MenuItem icon="key-outline" color={Brand.primary} bg={Brand.primarySoft} label="Change Password" onPress={() => router.push('/changePassword')} />
+          <MenuItem icon="help-circle-outline" color={Brand.info} bg={Brand.infoSoft} label="Help & Support" onPress={handleHelpPress} last />
         </View>
 
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={24} color="#fff" />
+          <Ionicons name="log-out-outline" size={20} color={Brand.error} />
           <Text style={styles.logoutButtonText}>Logout</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -197,125 +200,40 @@ const ProfileScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#f8f9fa",
-    padding: 20,
-  },
-  loginButton: {
-    marginTop: 20,
-    backgroundColor: "#18181B",
-    paddingVertical: 12,
-    paddingHorizontal: 30,
-    borderRadius: 10,
-  },
-  loginButtonText: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: "#f8f9fa",
-  },
-  profileHeader: {
-    alignItems: "center",
-    paddingVertical: 30,
-    backgroundColor: "white",
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
-  },
-  avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    marginBottom: 12,
-  },
-  userName: {
-    fontSize: 22,
-    fontWeight: "bold",
-    color: "#333",
-  },
-  userId: {
-    fontSize: 16,
-    color: "gray",
-    width:100,
-  },
-  statsContainer: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 20,
-    backgroundColor: "white",
-    marginHorizontal: 16,
-    borderRadius: 12,
-    marginTop: -20,
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  statBox: {
-    alignItems: "center",
-    flex: 1,
-  },
-  statNumber: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#18181B",
-  },
-  statLabel: {
-    fontSize: 14,
-    color: "gray",
-    marginTop: 4,
-    textAlign: "center",
-    width:100
-  },
-  menuContainer: {
-    marginTop: 20,
-    marginHorizontal: 16,
-    backgroundColor: "white",
-    borderRadius: 12,
-    overflow: "hidden",
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f3f5",
-  },
-  menuItemText: {
-    flex: 1,
-    marginLeft: 16,
-    fontSize: 16,
-    color: "#343a40",
-  },
-  logoutButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginHorizontal: 16,
-    marginTop: 30,
-    marginBottom: 20,
-    backgroundColor: "#18181B",
-    paddingVertical: 14,
-    borderRadius: 12,
-  },
-  logoutButtonText: {
-    color: "#fff",
-    marginLeft: 8,
-    fontSize: 16,
-    fontWeight: "bold",
-  },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas, padding: 20 },
+  centeredText: { fontSize: 15, color: Brand.textMuted, marginTop: 12 },
+  loginButton: { marginTop: 20, backgroundColor: Brand.primary, paddingVertical: 12, paddingHorizontal: 30, borderRadius: Radius.md },
+  loginButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700' },
+  container: { flex: 1, backgroundColor: Brand.canvas },
+  profileCard: { marginHorizontal: 16, marginTop: 4, borderRadius: Radius.xl, padding: 18, overflow: 'hidden', ...Shadow.lg },
+  headerGlow: { position: 'absolute', top: -70, right: -50, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(249,115,22,0.14)' },
+  identityRow: { flexDirection: 'row', alignItems: 'center' },
+  avatarRing: { padding: 3, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
+  avatar: { width: 68, height: 68, borderRadius: 34 },
+  userName: { fontSize: 21, fontWeight: '800', color: Brand.heroText, letterSpacing: -0.3 },
+  idRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
+  orgRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  userId: { fontSize: 13, color: Brand.heroTextMuted, fontWeight: '600', marginLeft: 5, flex: 1 },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  deptPill: { backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, maxWidth: 170 },
+  deptText: { color: Brand.heroTextMuted, fontSize: 11, fontWeight: '700' },
+  statsRow: { flexDirection: 'row', marginTop: 18, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: Radius.md, paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  statBox: { flex: 1, alignItems: 'center' },
+  statDivider: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.14)' },
+  statNumber: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
+  statLabel: { fontSize: 11.5, color: Brand.heroTextMuted, marginTop: 2, fontWeight: '600', textAlign: 'center' },
+  rankRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, backgroundColor: 'rgba(249,115,22,0.16)', borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10 },
+  rankText: { flex: 1, color: Brand.heroTextMuted, marginLeft: 8, fontSize: 13.5 },
+  rankStrong: { color: '#FFFFFF', fontWeight: '800' },
+  menuHeading: { fontSize: 11.5, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1.2, marginTop: 24, marginBottom: 10, marginHorizontal: 24 },
+  menuContainer: { marginHorizontal: 16, backgroundColor: Brand.surface, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  menuItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: Brand.border },
+  menuItemLast: { borderBottomWidth: 0 },
+  menuIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  menuItemText: { fontSize: 15.5, fontWeight: '600', color: Brand.text },
+  menuItemSub: { fontSize: 12, color: Brand.textSubtle, marginTop: 1 },
+  logoutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 16, marginTop: 24, backgroundColor: Brand.errorBg, borderWidth: 1, borderColor: Brand.errorSoft, paddingVertical: 14, borderRadius: Radius.md },
+  logoutButtonText: { color: Brand.error, marginLeft: 8, fontSize: 16, fontWeight: '700' },
 });
 
 export default ProfileScreen;
-

@@ -8,8 +8,9 @@ import { View } from 'react-native';
 import 'react-native-reanimated';
 
 import AnimatedSplash from '../components/AnimatedSplash';
-import { Brand } from '../constants/brand';
+import { Brand, HeaderOptions } from '../constants/brand';
 import { AuthProvider, useAuth } from '../context/Authcontext';
+import { auth } from '../firebaseConfig';
 
 // Keep the native splash up until our animated splash has rendered its first frame.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -30,7 +31,21 @@ const statusBarStyleFor = (segments) => {
 // The app is designed for light mode; keep navigation colors consistent.
 const AppTheme = {
   ...DefaultTheme,
-  colors: { ...DefaultTheme.colors, primary: Brand.primary, background: Brand.background },
+  colors: {
+    ...DefaultTheme.colors,
+    primary: Brand.primary,
+    background: Brand.background,
+    card: Brand.surface,
+    text: Brand.text,
+    border: Brand.border,
+  },
+};
+
+// Shared look for every modal stack screen: white header, centered bold title.
+const modalScreen = {
+  ...HeaderOptions,
+  presentation: 'modal',
+  headerTitleAlign: 'center',
 };
 
 export default function RootLayout() {
@@ -56,7 +71,9 @@ function RootNavigator() {
   useEffect(() => {
     if (!ready) return;
     const inAuthGroup = segments[0] === '(auth)';
-    if (!user && !inAuthGroup) router.replace('/login');
+    // auth.currentUser is set as soon as sign-in succeeds, even before the
+    // profile listener has delivered `user` — checking both avoids a false redirect.
+    if (!user && !auth.currentUser && !inAuthGroup) router.replace('/login');
   }, [ready, user, segments, router]);
 
   const finishSplash = useCallback(() => setSplashDone(true), []);
@@ -68,118 +85,23 @@ function RootNavigator() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-          <Stack.Screen 
-  name="createTeam"
-  options={{ 
-    presentation: 'modal',
-    title: 'Create a New Team',
-    
-    // 1. Makes the header background white
-    headerStyle: { backgroundColor: '#fff' },
-
-    // 2. Makes the header title text purple
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-
-{/* my team */}
-<Stack.Screen 
-  name="myTeams"
-  options={{ 
-    presentation: 'modal',
-    title: 'My Teams',
-    headerTitleAlign: 'center',
-    headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-{/* my certificates */}
-<Stack.Screen 
-  name="myCertificates"
-  options={{ 
-    presentation: 'modal',
-    title: 'My Certificates',
-    headerTitleAlign: 'center',
-    headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-{/* acount settings */}
-<Stack.Screen 
-  name="accountSettings"
-  options={{ 
-    presentation: 'modal',
-    title: 'Personal Details',
-    headerTitleAlign: 'center',
-    headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-{/* update Phone no. */}
-<Stack.Screen 
-  name="updatePhoneNumber"
-  options={{ 
-    presentation: 'modal',
-    title: 'Update Phone Number',
-    headerTitleAlign: 'center',
-    headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-{/* registered screen */}
-<Stack.Screen 
-  name="registeredEvents"
-  options={{ 
-    presentation: 'modal',
-    title: 'Registered Events',
-    headerTitleAlign: 'center',
-    headerStyle: { backgroundColor: '#fff' },
-    headerTintColor: '#18181B',
-    headerTitleStyle: {
-      fontWeight: 'bold',
-    },
-  }} 
-/>
-
-{/* admin panel */}
-<Stack.Screen 
-        name="admin"
-        options={{ 
-            presentation: 'modal',
-            title: 'Admin Panel',
-            headerStyle: { backgroundColor: '#fff' },
-            headerTintColor: '#18181B',
-            headerTitleStyle: {
-                fontWeight: 'bold',
-            },
-            headerShadowVisible: false,
-        }} 
-    />
-     <Stack.Screen 
-        name="organizeEvent"
-        options={{ 
-            presentation: 'modal',
-            title: '',
-            headerStyle: { backgroundColor: '#fff' },
-            headerTintColor: '#18181B',
-        }} 
-    />
-<Stack.Screen name="+not-found" />
+          <Stack.Screen name="createTeam" options={{ ...modalScreen, title: 'Create a New Team' }} />
+          <Stack.Screen name="myTeams" options={{ ...modalScreen, title: 'My Teams' }} />
+          <Stack.Screen name="myCertificates" options={{ ...modalScreen, title: 'My Certificates' }} />
+          <Stack.Screen name="accountSettings" options={{ ...modalScreen, title: 'Personal Details' }} />
+          <Stack.Screen name="updatePhoneNumber" options={{ ...modalScreen, title: 'Update Phone Number' }} />
+          <Stack.Screen name="registeredEvents" options={{ ...modalScreen, title: 'Registered Events' }} />
+          <Stack.Screen name="admin" options={{ ...modalScreen, title: 'Admin Panel' }} />
+          <Stack.Screen name="organizeEvent" options={{ ...modalScreen, title: '' }} />
+          <Stack.Screen name="changePassword" options={{ ...modalScreen, title: 'Change Password' }} />
+          <Stack.Screen name="createAccount" options={{ ...modalScreen, title: 'Create Account' }} />
+          <Stack.Screen name="leaderboard" options={{ ...modalScreen, title: 'Leaderboard' }} />
+          <Stack.Screen name="eventRequests" options={{ ...modalScreen, title: 'Event Requests' }} />
+          <Stack.Screen name="manageEvents" options={{ ...modalScreen, title: 'Manage Events' }} />
+          <Stack.Screen name="organizations" options={{ ...modalScreen, title: 'Organisations' }} />
+          <Stack.Screen name="organization/[id]" options={{ ...HeaderOptions, title: 'Organisation' }} />
+          <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />
+          <Stack.Screen name="+not-found" />
 </Stack>
       </ThemeProvider>
       )}

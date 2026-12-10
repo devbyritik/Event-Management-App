@@ -1,0 +1,212 @@
+// Publish Results — pick 1st / 2nd / 3rd for an ended event, then issue
+// certificates (position or participation) and award leaderboard points.
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { doc, getDoc } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
+import { POINTS, POSITION_META } from '../../constants/rewards';
+import { canApproveEvent, canCreateEvents } from '../../constants/roles';
+import { useAuth } from '../../context/Authcontext';
+import { db } from '../../firebaseConfig';
+import { hasEventEnded, loadParticipants, publishResults } from '../../lib/results';
+
+export default function PublishResultsScreen() {
+  const { id } = useLocalSearchParams();
+  const { user } = useAuth();
+  const router = useRouter();
+
+  const [event, setEvent] = useState(null);
+  const [participants, setParticipants] = useState([]);
+  const [positions, setPositions] = useState({ 1: null, 2: null, 3: null });
+  const [loading, setLoading] = useState(true);
+  const [publishing, setPublishing] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!id || !user) return;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'events', String(id)));
+        if (!snap.exists()) { setError('Event not found.'); return; }
+        const e = { id: snap.id, ...snap.data() };
+        setEvent(e);
+        const allowed = canApproveEvent(user, e) || (canCreateEvents(user.role) && e.organizerId === user.uid);
+        if (!allowed) { setError('Only the event organizer or an admin can publish results.'); return; }
+        if (e.resultsPublished) { setError('Results for this event are already published.'); return; }
+        if (!hasEventEnded(e)) { setError('Results can be published after the event ends.'); return; }
+        setParticipants(await loadParticipants(e.id));
+      } catch (err) {
+        console.error('Load results error:', err);
+        setError('Could not load participants. ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [id, user]);
+
+  const positionOf = (uid) => [1, 2, 3].find((p) => positions[p] === uid) || null;
+
+  const toggle = (uid, p) => {
+    setPositions((prev) => {
+      const next = { ...prev };
+      // A person can hold only one position.
+      [1, 2, 3].forEach((k) => { if (next[k] === uid) next[k] = null; });
+      if (prev[p] !== uid) next[p] = uid;
+      return next;
+    });
+  };
+
+  const winnersCount = [1, 2, 3].filter((p) => positions[p]).length;
+
+  const confirmPublish = () => {
+    const missing = [1, 2, 3].filter((p) => !positions[p] && participants.length >= p);
+    const lines = [
+      `${participants.length} participant${participants.length !== 1 ? 's' : ''} will receive a certificate.`,
+      ...[1, 2, 3].filter((p) => positions[p]).map((p) => `${POSITION_META[p].medal} ${participants.find((x) => x.userId === positions[p])?.name}`),
+      missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
+      '\nThis cannot be undone.',
+    ];
+    Alert.alert('Publish results?', lines.join('\n'), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Publish', onPress: doPublish },
+    ]);
+  };
+
+  const doPublish = async () => {
+    setPublishing(true);
+    try {
+      const { issued } = await publishResults({ event, participants, positions, actor: user });
+      Alert.alert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
+      router.back();
+    } catch (err) {
+      console.error('Publish results error:', err);
+      Alert.alert('Error', 'Could not publish results. You can safely try again.\n\n' + err.message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const header = <Stack.Screen options={{ ...HeaderOptions, title: 'Publish Results', headerTitleAlign: 'center' }} />;
+
+  if (loading) {
+    return <View style={styles.centered}>{header}<ActivityIndicator size="large" color={Brand.primary} /></View>;
+  }
+  if (error) {
+    return (
+      <View style={styles.centered}>
+        {header}
+        <View style={styles.emptyIcon}><Ionicons name="alert-circle-outline" size={32} color={Brand.warning} /></View>
+        <Text style={styles.emptyText}>{error}</Text>
+      </View>
+    );
+  }
+
+  const renderItem = ({ item }) => {
+    const pos = positionOf(item.userId);
+    return (
+      <View style={[styles.row, pos && { borderColor: POSITION_META[pos].color, backgroundColor: POSITION_META[pos].bg }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.name}>{item.name}</Text>
+          <Text style={styles.meta}>{[item.instituteId, item.teamName ? `Team ${item.teamName}` : null].filter(Boolean).join(' · ') || item.type}</Text>
+        </View>
+        {[1, 2, 3].map((p) => {
+          const active = positions[p] === item.userId;
+          return (
+            <TouchableOpacity
+              key={p}
+              onPress={() => toggle(item.userId, p)}
+              style={[styles.medalBtn, active && { backgroundColor: POSITION_META[p].color, borderColor: POSITION_META[p].color }]}
+              accessibilityLabel={`Set ${item.name} as ${POSITION_META[p].label}`}
+            >
+              <Text style={[styles.medalText, active && { color: '#fff' }]}>{p}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {header}
+      <FlatList
+        data={participants}
+        keyExtractor={(i) => i.userId}
+        renderItem={renderItem}
+        contentContainerStyle={{ padding: 16, paddingBottom: 24, flexGrow: 1 }}
+        ListHeaderComponent={
+          <View>
+            <Text style={styles.title}>{event.title}</Text>
+            <Text style={styles.sub}>Tap 1, 2 or 3 to choose the winners. Everyone else gets a participation certificate.</Text>
+            <View style={styles.podium}>
+              {[1, 2, 3].map((p) => {
+                const who = participants.find((x) => x.userId === positions[p]);
+                return (
+                  <View key={p} style={[styles.podiumSlot, { backgroundColor: POSITION_META[p].bg }]}>
+                    <Text style={styles.podiumMedal}>{POSITION_META[p].medal}</Text>
+                    <Text style={[styles.podiumName, { color: who ? Brand.text : Brand.placeholder }]} numberOfLines={1}>{who ? who.name : 'Not set'}</Text>
+                    <Text style={[styles.podiumPts, { color: POSITION_META[p].color }]}>+{POINTS[p]} pts</Text>
+                  </View>
+                );
+              })}
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="ribbon-outline" size={15} color={Brand.primary} />
+              <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each</Text>
+            </View>
+            <Text style={styles.section}>PARTICIPANTS ({participants.length})</Text>
+          </View>
+        }
+        ListEmptyComponent={
+          <View style={styles.centered}>
+            <Ionicons name="people-outline" size={36} color={Brand.textSubtle} />
+            <Text style={styles.emptyText}>No one registered for this event, so there are no certificates to issue.</Text>
+          </View>
+        }
+      />
+      <View style={styles.footer}>
+        <TouchableOpacity
+          style={[styles.publishBtn, (publishing || participants.length === 0) && { opacity: 0.5 }]}
+          disabled={publishing || participants.length === 0}
+          onPress={confirmPublish}
+          activeOpacity={0.85}
+        >
+          {publishing ? <ActivityIndicator color="#fff" /> : (
+            <>
+              <Ionicons name="trophy" size={18} color="#fff" />
+              <Text style={styles.publishText}>Publish results · {winnersCount}/3 winners</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Brand.canvas },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
+  emptyIcon: { width: 70, height: 70, borderRadius: 35, backgroundColor: Brand.warningSoft, alignItems: 'center', justifyContent: 'center' },
+  emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 14, textAlign: 'center', lineHeight: 21 },
+  title: { fontSize: 22, fontWeight: '800', color: Brand.text },
+  sub: { fontSize: 13.5, color: Brand.textSubtle, marginTop: 4, lineHeight: 19 },
+  podium: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  podiumSlot: { flex: 1, borderRadius: Radius.lg, padding: 12, alignItems: 'center' },
+  podiumMedal: { fontSize: 26 },
+  podiumName: { fontSize: 13, fontWeight: '700', marginTop: 4 },
+  podiumPts: { fontSize: 11.5, fontWeight: '800', marginTop: 2 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, backgroundColor: Brand.primarySoft, padding: 10, borderRadius: Radius.md },
+  infoText: { marginLeft: 6, color: Brand.primaryDark, fontWeight: '600', fontSize: 13 },
+  section: { fontSize: 12, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1, marginTop: 20, marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.border, marginBottom: 8, ...Shadow.sm },
+  name: { fontSize: 15, fontWeight: '700', color: Brand.text },
+  meta: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
+  medalBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: Brand.borderStrong, alignItems: 'center', justifyContent: 'center', marginLeft: 6, backgroundColor: Brand.surface },
+  medalText: { fontWeight: '800', color: Brand.textMuted },
+  footer: { padding: 16, paddingTop: 12, backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border },
+  publishBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 15, borderRadius: Radius.md },
+  publishText: { color: '#fff', fontWeight: '700', fontSize: 16, marginLeft: 8 },
+});

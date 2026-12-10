@@ -4,6 +4,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 
@@ -34,9 +35,9 @@ const RegisteredEventsScreen = () => {
                 const registration = { id: doc.id, ...doc.data() };
                 
                 // Convert Firestore Timestamps to JavaScript Date objects
-                const eventEndDate = registration.eventEndDate.toDate();
+                const eventEndDate = registration.eventEndDate?.toDate ? registration.eventEndDate.toDate() : null;
 
-                if (eventEndDate >= now) {
+                if (!eventEndDate || eventEndDate >= now) {
                     // If the event end date is in the future or today, it's upcoming/ongoing
                     upcoming.push(registration);
                 } else if (eventEndDate >= thirtyDaysAgo) {
@@ -58,29 +59,34 @@ const RegisteredEventsScreen = () => {
     if (loading) {
         return (
             <View style={styles.centered}>
-                <ActivityIndicator size="large" color="#18181B" />
+                <ActivityIndicator size="large" color={Brand.primary} />
             </View>
         );
     }
 
     const renderEventItem = ({ item }) => (
         <View style={styles.card}>
-            <Ionicons name="calendar-outline" size={30} color="#18181B" />
+            <View style={styles.iconBox}>
+                <Ionicons name="calendar" size={22} color={Brand.primary} />
+            </View>
             <View style={styles.cardTextContainer}>
                 <Text style={styles.eventName}>{item.eventName}</Text>
                 <Text style={styles.date}>
-                    Ends on: {item.eventEndDate.toDate().toLocaleDateString()}
+                    {item.eventEndDate?.toDate ? `Ends on: ${item.eventEndDate.toDate().toLocaleDateString()}` : item.teamName ? `Team: ${item.teamName}` : 'Registered'}
                 </Text>
             </View>
         </View>
     );
 
     return (
-        <SafeAreaView style={styles.container}>
-            <ScrollView>
+        <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+            <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
                 {upcomingEvents.length > 0 && (
                     <View style={styles.section}>
-                        <Text style={styles.sectionTitle}>Upcoming & Ongoing</Text>
+                        <View style={styles.sectionHeader}>
+                            <View style={[styles.sectionDot, { backgroundColor: Brand.success }]} />
+                            <Text style={styles.sectionTitle}>Upcoming & Ongoing</Text>
+                        </View>
                         <FlatList
                             data={upcomingEvents}
                             renderItem={renderEventItem}
@@ -91,8 +97,11 @@ const RegisteredEventsScreen = () => {
                 )}
 
                 {expiredEvents.length > 0 && (
-                    <View style={styles.section}>
-                        <Text style={styles.sectionTitle}>Expired</Text>
+                    <View style={[styles.section, styles.expiredSection]}>
+                        <View style={styles.sectionHeader}>
+                            <View style={[styles.sectionDot, { backgroundColor: Brand.placeholder }]} />
+                            <Text style={styles.sectionTitle}>Expired</Text>
+                        </View>
                         <FlatList
                             data={expiredEvents}
                             renderItem={renderEventItem}
@@ -104,7 +113,9 @@ const RegisteredEventsScreen = () => {
 
                 {upcomingEvents.length === 0 && expiredEvents.length === 0 && (
                     <View style={styles.centered}>
-                        <Ionicons name="sad-outline" size={60} color="#ccc" />
+                        <View style={styles.emptyIcon}>
+                            <Ionicons name="calendar-clear-outline" size={34} color={Brand.primary} />
+                        </View>
                         <Text style={styles.emptyText}>You haven&apos;t registered for any events yet.</Text>
                     </View>
                 )}
@@ -114,15 +125,20 @@ const RegisteredEventsScreen = () => {
 };
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#FAFAF9' },
-    centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#FAFAF9' },
-    section: { padding: 16 },
-    sectionTitle: { fontSize: 22, fontWeight: 'bold', color: '#333', marginBottom: 16 },
-    emptyText: { fontSize: 18, color: 'gray', marginTop: 16, textAlign: 'center' },
-    card: { backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 12, flexDirection: 'row', alignItems: 'center', elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, },
-    cardTextContainer: { flex: 1, marginLeft: 16 },
-    eventName: { fontSize: 18, fontWeight: 'bold', color: '#333' },
-    date: { fontSize: 14, color: 'gray', marginTop: 4 },
+    container: { flex: 1, backgroundColor: Brand.canvas },
+    centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: Brand.canvas },
+    section: { padding: 16, paddingBottom: 4 },
+    expiredSection: { opacity: 0.75 },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+    sectionDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
+    sectionTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, letterSpacing: -0.2 },
+    emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
+    emptyText: { fontSize: 16, color: Brand.textMuted, marginTop: 16, textAlign: 'center' },
+    card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 14, marginBottom: 12, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+    iconBox: { width: 46, height: 46, borderRadius: 14, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
+    cardTextContainer: { flex: 1, marginLeft: 14 },
+    eventName: { fontSize: 16.5, fontWeight: '700', color: Brand.text },
+    date: { fontSize: 13, color: Brand.textSubtle, marginTop: 4 },
 });
 
 export default RegisteredEventsScreen;

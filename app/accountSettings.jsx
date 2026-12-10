@@ -1,7 +1,13 @@
-// import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import ChipSelect from '../components/ChipSelect';
+import RoleBadge from '../components/RoleBadge';
+import { Brand, Radius, Shadow } from '../constants/brand';
+import OrgPicker from '../components/OrgPicker';
+import { useOrganization } from '../lib/organizations';
+import { isHead, normalizeRole, roleMeta } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { doc, updateDoc } from "firebase/firestore";
@@ -12,11 +18,22 @@ const AccountSettingsScreen = () => {
 
     const [fullName, setFullName] = useState(user?.fullName || '');
     const [instituteId, setInstituteId] = useState(user?.instituteId || '');
+    const [org, setOrg] = useState({ orgId: user?.orgId || '', orgName: user?.orgName || '', chosen: true });
+    const [department, setDepartment] = useState(user?.department || '');
     const [loading, setLoading] = useState(false);
+    // Only normal users choose their own organisation / department.
+    // Heads & admins are placed by an admin (it decides what they can approve / review).
+    const canEditDepartment = normalizeRole(user?.role) === 'user';
+    const orgDoc = useOrganization(org.orgId);
+    const departments = orgDoc?.departments || [];
 
     const handleUpdateProfile = async () => {
-        if (!fullName.trim() || !instituteId.trim()) {
-            Alert.alert("Error", "Fields cannot be empty.");
+        if (!fullName.trim()) {
+            Alert.alert("Error", "Name cannot be empty.");
+            return;
+        }
+        if (canEditDepartment && org.orgId && !departments.includes(department)) {
+            Alert.alert("Choose a department", `Pick your department in ${org.orgName}.`);
             return;
         }
         if (!user) return;
@@ -27,6 +44,11 @@ const AccountSettingsScreen = () => {
             await updateDoc(userDocRef, {
                 fullName: fullName.trim(),
                 instituteId: instituteId.trim(),
+                ...(canEditDepartment ? {
+                    orgId: org.orgId,
+                    orgName: org.orgId ? (orgDoc?.name || org.orgName) : '',
+                    department: org.orgId ? department : '',
+                } : {}),
             });
 
             // Refresh the user data in the context after updating
@@ -43,45 +65,106 @@ const AccountSettingsScreen = () => {
     };
 
     if (userLoading) {
-        return <View style={styles.centered}><ActivityIndicator size="large" color="#18181B" /></View>;
+        return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
     }
 
     return (
-        <SafeAreaView style={styles.container}>
-            <ScrollView contentContainerStyle={styles.scrollContainer}>
+        <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+            <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
                 <Text style={styles.title}>Account Settings</Text>
-                
-                <Text style={styles.label}>Full Name</Text>
-                <TextInput
-                    style={styles.input}
-                    value={fullName}
-                    onChangeText={setFullName}
-                    placeholder="Enter your full name"
-                />
+                <Text style={styles.subtitle}>Keep your personal details up to date.</Text>
 
-                <Text style={styles.label}>Institute ID</Text>
-                <TextInput
-                    style={styles.input}
-                    value={instituteId}
-                    onChangeText={setInstituteId}
-                    placeholder="Enter your institute ID"
-                    autoCapitalize="none"
-                />
+                <View style={styles.card}>
+                    <Text style={styles.label}>Full Name</Text>
+                    <TextInput
+                        style={styles.input}
+                        value={fullName}
+                        onChangeText={setFullName}
+                        placeholder="Enter your full name"
+                        placeholderTextColor={Brand.placeholder}
+                        selectionColor={Brand.primary}
+                    />
 
-                
-
-              
-
-                <Text style={styles.label}>Phone Number</Text>
-                <View style={styles.phoneContainer}>
-                    <Text style={styles.phoneNumber}>{user?.phoneNumber}</Text>
-                    <TouchableOpacity onPress={() => router.push('/updatePhoneNumber')}>
-                        <Text style={styles.changeButton}>Change</Text>
-                    </TouchableOpacity>
+                    <Text style={styles.label}>Institute ID</Text>
+                    <TextInput
+                        style={[styles.input, { marginBottom: 0 }]}
+                        value={instituteId}
+                        onChangeText={setInstituteId}
+                        placeholder="Enter your institute ID"
+                        placeholderTextColor={Brand.placeholder}
+                        selectionColor={Brand.primary}
+                        autoCapitalize="none"
+                    />
                 </View>
-                  <View style={styles.divider} />
-                <TouchableOpacity style={styles.saveButton} onPress={handleUpdateProfile} disabled={loading}>
-                    {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveButtonText}>Update Profile</Text>}
+
+                <View style={styles.card}>
+                    <View style={styles.roleRow}>
+                        <Text style={[styles.label, { marginBottom: 0, flex: 1 }]}>Role</Text>
+                        <RoleBadge role={user?.role} />
+                    </View>
+                    <Text style={styles.roleHelp}>{roleMeta(user?.role).label} · roles are assigned by admins.</Text>
+                    {canEditDepartment ? (
+                        <>
+                            <View style={{ marginTop: 16 }}>
+                                <OrgPicker
+                                    label="Organisation"
+                                    value={org}
+                                    onChange={(o) => { setOrg(o); setDepartment(''); }}
+                                />
+                            </View>
+                            {org.orgId ? (
+                                <>
+                                    <Text style={styles.label}>Department</Text>
+                                    {departments.length ? (
+                                        <ChipSelect size="sm" options={departments} value={department} onChange={setDepartment} />
+                                    ) : (
+                                        <Text style={styles.roleHelp}>No departments in this organisation yet.</Text>
+                                    )}
+                                </>
+                            ) : (
+                                <Text style={styles.roleHelp}>External participant · you can join events from any organisation.</Text>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            <Text style={[styles.label, { marginTop: 16 }]}>Organisation</Text>
+                            <Text style={styles.lockedValue}>{user?.orgName || 'Platform (no organisation)'}</Text>
+                            <Text style={[styles.label, { marginTop: 12 }]}>Department</Text>
+                            <Text style={styles.lockedValue}>
+                                {user?.department || 'Not set'}{isHead(user?.role) ? ' · set by an admin' : ''}
+                            </Text>
+                        </>
+                    )}
+                </View>
+
+                <View style={styles.card}>
+                    <Text style={styles.label}>Phone Number</Text>
+                    <View style={styles.phoneContainer}>
+                        <View style={styles.phoneLeft}>
+                            <View style={styles.phoneIcon}>
+                                <Ionicons name="call-outline" size={18} color={Brand.primary} />
+                            </View>
+                            <Text style={styles.phoneNumber}>{user?.phoneNumber}</Text>
+                        </View>
+                        <TouchableOpacity onPress={() => router.push('/updatePhoneNumber')} style={styles.changePill}>
+                            <Text style={styles.changeButton}>Change</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                <TouchableOpacity style={[styles.card, styles.securityRow]} onPress={() => router.push('/changePassword')} activeOpacity={0.8}>
+                    <View style={styles.phoneIcon}>
+                        <Ionicons name="key-outline" size={18} color={Brand.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.securityTitle}>Change Password</Text>
+                        <Text style={styles.roleHelp}>Update the password you use to log in</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.saveButton} onPress={handleUpdateProfile} disabled={loading} activeOpacity={0.85}>
+                    {loading ? <ActivityIndicator color={Brand.onPrimary} /> : <Text style={styles.saveButtonText}>Update Profile</Text>}
                 </TouchableOpacity>
 
             </ScrollView>
@@ -92,7 +175,7 @@ const AccountSettingsScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FAFAF9',
+        backgroundColor: Brand.canvas,
     },
     scrollContainer: {
         padding: 20,
@@ -101,60 +184,102 @@ const styles = StyleSheet.create({
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
+        backgroundColor: Brand.canvas,
     },
     title: {
-        fontSize: 28,
-        fontWeight: 'bold',
-        color: '#18181B',
-        marginBottom: 30,
+        fontSize: 26,
+        fontWeight: '800',
+        color: Brand.text,
+        letterSpacing: -0.4,
+    },
+    subtitle: {
+        fontSize: 14.5,
+        color: Brand.textSubtle,
+        marginTop: 4,
+        marginBottom: 22,
+    },
+    card: {
+        backgroundColor: Brand.surface,
+        borderRadius: Radius.lg,
+        padding: 16,
+        marginBottom: 16,
+        borderWidth: 1,
+        borderColor: Brand.border,
+        ...Shadow.sm,
     },
     label: {
-        fontSize: 16,
-        color: 'gray',
+        fontSize: 13,
+        fontWeight: '600',
+        color: Brand.text,
         marginBottom: 8,
     },
     input: {
-        backgroundColor: 'white',
-        padding: 15,
-        borderRadius: 10,
-        fontSize: 16,
-        borderWidth: 1,
-        borderColor: '#ddd',
-        marginBottom: 20,
+        backgroundColor: Brand.surfaceAlt,
+        paddingHorizontal: 14,
+        paddingVertical: 13,
+        borderRadius: Radius.md,
+        fontSize: 15.5,
+        color: Brand.text,
+        borderWidth: 1.5,
+        borderColor: Brand.inputBorder,
+        marginBottom: 16,
     },
     saveButton: {
-        backgroundColor: '#18181B',
-        padding: 18,
-        borderRadius: 12,
+        backgroundColor: Brand.primary,
+        paddingVertical: 16,
+        borderRadius: Radius.md,
         alignItems: 'center',
+        marginTop: 8,
+        shadowColor: Brand.primary,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.3,
+        shadowRadius: 12,
+        elevation: 5,
     },
     saveButtonText: {
-        color: 'white',
-        fontSize: 18,
-        fontWeight: 'bold',
+        color: Brand.onPrimary,
+        fontSize: 17,
+        fontWeight: '700',
     },
-    divider: {
-        height: 1,
-        backgroundColor: '#e0e0e0',
-        marginVertical: 30,
-    },
+    roleRow: { flexDirection: 'row', alignItems: 'center' },
+    securityRow: { flexDirection: 'row', alignItems: 'center' },
+    securityTitle: { fontSize: 15.5, fontWeight: '700', color: Brand.text },
+    roleHelp: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 6 },
+    lockedValue: { fontSize: 15, color: Brand.text, fontWeight: '600', backgroundColor: Brand.surfaceAlt, padding: 12, borderRadius: Radius.md },
     phoneContainer: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: 'white',
-        padding: 15,
+    },
+    phoneLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flex: 1,
+    },
+    phoneIcon: {
+        width: 36,
+        height: 36,
         borderRadius: 10,
-        borderWidth: 1,
-        borderColor: '#ddd',
+        backgroundColor: Brand.primarySoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 12,
     },
     phoneNumber: {
         fontSize: 16,
+        color: Brand.text,
+        fontWeight: '600',
+    },
+    changePill: {
+        backgroundColor: Brand.primarySoft,
+        paddingHorizontal: 14,
+        paddingVertical: 7,
+        borderRadius: Radius.pill,
     },
     changeButton: {
-        fontSize: 16,
-        color: '#18181B',
-        fontWeight: 'bold',
+        fontSize: 14,
+        color: Brand.primary,
+        fontWeight: '700',
     }
 });
 

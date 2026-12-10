@@ -1,63 +1,112 @@
-// HeckFest brand palette — "Studio Minimal".
-// Monochrome stone neutrals + a bold orange accent. This is the modern,
-// confident look used by apps like Linear, Vercel and Framer: a tightly-held
-// palette with ONE pop color (orange, not purple), used sparingly.
+// HeckFest brand palette — "Indigo Night".
 //
-// Rules we're following:
-//   - No rainbow gradients anywhere.
-//   - Near-black is the "primary action" color (buttons, focused borders).
-//   - Orange is the ONLY accent — used for links, the active tab underline,
-//     a single badge. Overusing it kills the effect.
-//   - Backgrounds stay in a tight warm-neutral range; nothing cool or clinical.
+// A calm, professional theme built around the logo:
+//   - Indigo is the primary action color (buttons, active tabs, links).
+//   - The logo's orange spark is the accent — used sparingly for highlights
+//     (countdowns, badges, "featured" moments).
+//   - Cool slate neutrals keep text readable and surfaces clean.
+//   - Deep indigo-navy for hero areas (auth header, splash, profile banner).
+//
+// Every screen reads its colors from here, so the whole app can be re-themed
+// from this one file.
 export const Brand = {
   // Canvas / surfaces
-  canvas: '#FAFAF9',          // stone-50
-  background: '#FAFAF9',      // alias for @react-navigation theme
+  canvas: '#F5F6FB',
+  background: '#F5F6FB',      // alias for @react-navigation theme
   surface: '#FFFFFF',
-  surfaceAlt: '#F5F5F4',      // stone-100
+  surfaceAlt: '#F0F2F8',
 
   // Text
-  text: '#0C0A09',            // stone-950 — the inky near-black
-  textMuted: '#52525B',       // zinc-600
-  textSubtle: '#78716C',      // stone-500
-  placeholder: '#A8A29E',     // stone-400
+  text: '#0F172A',            // slate-900
+  textMuted: '#475569',       // slate-600
+  textSubtle: '#64748B',      // slate-500
+  placeholder: '#94A3B8',     // slate-400
+  onPrimary: '#FFFFFF',
 
-  // Primary — near-black. Buttons, focused borders, header titles.
-  primary: '#18181B',         // zinc-900
-  primaryHover: '#0C0A09',
-  primarySoft: '#F4F4F5',
+  // Primary — indigo
+  primary: '#4F46E5',         // indigo-600
+  primaryHover: '#4338CA',    // indigo-700
+  primaryDark: '#3730A3',     // indigo-800
+  primarySoft: '#EEF2FF',     // indigo-50
+  primaryBorder: '#C7D2FE',   // indigo-200
 
-  // Accent — a single bold orange. Reserve it for links, the tab indicator,
-  // and small badges. It's the one color that should "sing".
-  accent: '#EA580C',          // orange-600
-  accentHover: '#C2410C',
-  accentSoft: '#FFEDD5',
+  // Accent — the logo's orange
+  accent: '#F97316',          // orange-500
+  accentHover: '#EA580C',
+  accentText: '#C2410C',      // orange-700 — readable on light backgrounds
+  accentSoft: '#FFF1E6',
 
   // Semantic
+  success: '#059669',
+  successSoft: '#DCFCE7',
   error: '#DC2626',
   errorBg: '#FEF2F2',
-  success: '#16A34A',
+  errorSoft: '#FEE2E2',
+  warning: '#D97706',
+  warningSoft: '#FEF3C7',
+  info: '#0284C7',
+  infoSoft: '#E0F2FE',
+  violet: '#7C3AED',
+  violetSoft: '#F3E8FF',
 
   // Lines
-  border: '#E7E5E4',          // stone-200
-  borderStrong: '#D6D3D1',
-  borderFocus: '#18181B',
-  inputBorder: '#D6D3D1',     // stone-300
+  border: '#E4E7EF',
+  borderStrong: '#CBD5E1',
+  borderFocus: '#4F46E5',
+  inputBorder: '#D9DEE8',
 
-  // Hero (the dark panel on auth / splash)
-  hero: '#18181B',
-  heroText: '#FAFAF9',
-  heroTextMuted: '#A8A29E',
-  heroAccent: '#FB923C',      // orange-400 reads better on black than orange-600
+  // Hero (dark areas: auth header, splash, profile banner)
+  hero: '#1E1B4B',            // indigo-950
+  heroAlt: '#312E81',         // indigo-900
+  heroText: '#FFFFFF',
+  heroTextMuted: '#C7D2FE',
+  heroAccent: '#FDBA74',
 
-  // Legacy aliases — some older screens still refer to these names.
-  deep: '#18181B',
-  deeper: '#09090B',
-  lavender: '#A8A29E',
-  primaryLight: '#52525B',
+  overlay: 'rgba(15, 23, 42, 0.55)',
+
+  // Legacy aliases — older screens may still refer to these names.
+  deep: '#1E1B4B',
+  deeper: '#14123A',
+  lavender: '#C7D2FE',
+  primaryLight: '#818CF8',
 };
 
-// Kept as arrays for back-compat with any legacy import.
-// Both ends are the same color: the UI is flat, no gradients.
-export const BrandGradient = [Brand.primary, Brand.primary];
-export const DeepGradient = [Brand.hero, '#09090B'];
+// Gradients (used with expo-linear-gradient)
+export const BrandGradient = ['#6366F1', '#4F46E5'];
+export const DeepGradient = ['#312E81', '#1E1B4B'];
+export const ImageScrimGradient = ['rgba(15,23,42,0)', 'rgba(15,23,42,0.85)'];
+
+export const Radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 };
+
+// Soft, indigo-tinted shadows. Spread into a style: { ...Shadow.md }
+export const Shadow = {
+  sm: {
+    shadowColor: '#1E1B4B',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  md: {
+    shadowColor: '#1E1B4B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  lg: {
+    shadowColor: '#1E1B4B',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+};
+
+// Shared header look for stack (modal) screens.
+export const HeaderOptions = {
+  headerStyle: { backgroundColor: Brand.surface },
+  headerTintColor: Brand.text,
+  headerTitleStyle: { fontWeight: '700', fontSize: 17, color: Brand.text },
+  headerShadowVisible: false,
+};

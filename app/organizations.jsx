@@ -1,0 +1,195 @@
+// Organisations — System Admin only.
+// Lists every college / school / company on the platform and lets the System
+// Admin register new ones. Each organisation gets its own Organisation Admin,
+// Department Heads and student users.
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { useMemo, useState } from 'react';
+import {
+  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import ChipSelect from '../components/ChipSelect';
+import { Brand, Radius, Shadow } from '../constants/brand';
+import { DEPARTMENTS } from '../constants/departments';
+import { isSysAdmin } from '../constants/roles';
+import { useAuth } from '../context/Authcontext';
+import { db } from '../firebaseConfig';
+import { ORG_TYPES, useOrganizations } from '../lib/organizations';
+
+function CreateOrgSheet({ existing, me, onClose }) {
+  const [name, setName] = useState('');
+  const [type, setType] = useState('College');
+  const [city, setCity] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const create = async () => {
+    const clean = name.trim().replace(/\s+/g, ' ');
+    if (clean.length < 3) { setError('Enter the full name of the organisation'); return; }
+    if (existing.some((o) => (o.name || '').toLowerCase() === clean.toLowerCase())) {
+      setError('An organisation with this name already exists');
+      return;
+    }
+    setSaving(true);
+    try {
+      const ref = await addDoc(collection(db, 'organizations'), {
+        name: clean,
+        type,
+        city: city.trim(),
+        departments: DEPARTMENTS, // starting template — editable afterwards
+        createdBy: me.uid,
+        createdAt: serverTimestamp(),
+      });
+      onClose(ref.id);
+    } catch (e) {
+      console.error('Create organisation error:', e);
+      Alert.alert('Error', 'Could not create the organisation. ' + e.message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal transparent animationType="slide" visible onRequestClose={() => onClose(null)}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable style={styles.backdrop} onPress={() => !saving && onClose(null)} />
+        <View style={styles.sheet}>
+          <View style={styles.handle} />
+          <Text style={styles.sheetTitle}>New organisation</Text>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 460 }}>
+            <Text style={styles.label}>Name</Text>
+            <TextInput
+              style={[styles.input, error && { borderColor: Brand.error }]}
+              placeholder="e.g. Govt. Engineering College, Pune"
+              placeholderTextColor={Brand.placeholder}
+              value={name}
+              onChangeText={(t) => { setName(t); setError(''); }}
+            />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <Text style={styles.label}>Type</Text>
+            <ChipSelect size="sm" options={ORG_TYPES} value={type} onChange={setType} />
+            <Text style={[styles.label, { marginTop: 14 }]}>City (optional)</Text>
+            <TextInput style={styles.input} placeholder="City" placeholderTextColor={Brand.placeholder} value={city} onChangeText={setCity} />
+            <Text style={styles.hint}>
+              A default list of departments is added. You can edit it from the organisation page.
+            </Text>
+          </ScrollView>
+          <View style={styles.actions}>
+            <TouchableOpacity style={[styles.btn, { backgroundColor: Brand.surfaceAlt }]} onPress={() => onClose(null)} disabled={saving}>
+              <Text style={[styles.btnText, { color: Brand.textMuted }]}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.btn, { backgroundColor: Brand.primary }]} onPress={create} disabled={saving}>
+              {saving ? <ActivityIndicator color="#fff" /> : <Text style={[styles.btnText, { color: '#fff' }]}>Create</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export default function OrganizationsScreen() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const { orgs, loading } = useOrganizations();
+  const [search, setSearch] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orgs.filter((o) => !q || `${o.name} ${o.city || ''} ${o.type || ''}`.toLowerCase().includes(q));
+  }, [orgs, search]);
+
+  if (!isSysAdmin(user?.role)) {
+    return (
+      <View style={styles.centered}>
+        <Ionicons name="lock-closed-outline" size={36} color={Brand.textSubtle} />
+        <Text style={styles.emptyText}>Only a System Admin can manage organisations.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      <FlatList
+        data={filtered}
+        keyExtractor={(o) => o.id}
+        contentContainerStyle={{ padding: 16, paddingBottom: 100, flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <View>
+            <View style={styles.search}>
+              <Ionicons name="search-outline" size={18} color={Brand.textSubtle} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search organisations"
+                placeholderTextColor={Brand.placeholder}
+                value={search}
+                onChangeText={setSearch}
+              />
+            </View>
+            <Text style={styles.count}>{orgs.length} organisation{orgs.length === 1 ? '' : 's'}</Text>
+          </View>
+        }
+        ListEmptyComponent={
+          loading ? <ActivityIndicator color={Brand.primary} style={{ marginTop: 40 }} /> : (
+            <View style={styles.centered}>
+              <Ionicons name="business-outline" size={36} color={Brand.textSubtle} />
+              <Text style={styles.emptyText}>{orgs.length ? 'No organisation matches your search.' : 'No organisations yet. Create the first one.'}</Text>
+            </View>
+          )
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity style={styles.card} onPress={() => router.push(`/organization/${item.id}`)} activeOpacity={0.85}>
+            <View style={styles.orgIcon}><Ionicons name="business" size={20} color={Brand.primary} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.orgName} numberOfLines={2}>{item.name}</Text>
+              <Text style={styles.orgMeta}>
+                {[item.type, item.city, `${(item.departments || []).length} departments`].filter(Boolean).join(' · ')}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={Brand.textSubtle} />
+          </TouchableOpacity>
+        )}
+      />
+      <TouchableOpacity style={styles.fab} onPress={() => setCreating(true)} activeOpacity={0.9}>
+        <Ionicons name="add" size={22} color="#fff" />
+        <Text style={styles.fabText}>New organisation</Text>
+      </TouchableOpacity>
+      {creating && (
+        <CreateOrgSheet
+          existing={orgs}
+          me={user}
+          onClose={(id) => { setCreating(false); if (id) router.push(`/organization/${id}`); }}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Brand.canvas },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
+  emptyText: { fontSize: 15, color: Brand.textMuted, textAlign: 'center', marginTop: 12 },
+  search: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: Brand.border, paddingHorizontal: 12, marginBottom: 10 },
+  searchInput: { flex: 1, paddingVertical: 11, paddingHorizontal: 8, fontSize: 15, color: Brand.text },
+  count: { fontSize: 12.5, fontWeight: '700', color: Brand.textSubtle, marginBottom: 10, letterSpacing: 0.4 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  orgIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  orgName: { fontSize: 15.5, fontWeight: '800', color: Brand.text },
+  orgMeta: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
+  fab: { position: 'absolute', right: 18, bottom: 28, flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primary, paddingHorizontal: 18, paddingVertical: 14, borderRadius: Radius.pill, ...Shadow.lg },
+  fabText: { color: '#fff', fontWeight: '800', fontSize: 15, marginLeft: 6 },
+  backdrop: { flex: 1, backgroundColor: Brand.overlay },
+  sheet: { backgroundColor: Brand.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingTop: 10, paddingBottom: 30 },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Brand.borderStrong, marginBottom: 14 },
+  sheetTitle: { fontSize: 20, fontWeight: '800', color: Brand.text, marginBottom: 12 },
+  label: { fontSize: 13, fontWeight: '700', color: Brand.text, marginBottom: 8 },
+  input: { backgroundColor: Brand.surface, borderWidth: 1.5, borderColor: Brand.inputBorder, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Brand.text, marginBottom: 14 },
+  error: { color: Brand.error, fontSize: 12.5, marginTop: -8, marginBottom: 12 },
+  hint: { fontSize: 12.5, color: Brand.textSubtle, lineHeight: 18 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  btn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 13, borderRadius: Radius.md },
+  btnText: { fontWeight: '700', fontSize: 15 },
+});

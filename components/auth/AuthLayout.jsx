@@ -1,17 +1,16 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Brand } from '../../constants/brand';
+import { Brand, DeepGradient } from '../../constants/brand';
 
 // Shared shell for Login / Sign-up.
-// A solid deep-navy hero at the top with a single subtle lighter wash,
-// then a warm-cream panel with the form.
+// A deep-indigo gradient hero with two soft static glows, then a light sheet
+// with the form.
 //
 // Deliberately NO entering animations on inner elements. On Android, nested
 // Reanimated layout animations with dynamic paddings were causing TextInputs
 // to lose IME focus right after being tapped (keyboard appeared and then
-// instantly dismissed). A professional auth screen should also appear
-// instantly rather than slide in piece by piece — the user has already paid
-// the cost of navigation; a second flourish reads as noise.
+// instantly dismissed).
 export default function AuthLayout({ heading, subheading, compact = false, children }) {
   const insets = useSafeAreaInsets();
   const logoSize = compact ? 56 : 68;
@@ -28,16 +27,24 @@ export default function AuthLayout({ heading, subheading, compact = false, child
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <View style={[styles.hero, { paddingTop: insets.top + (compact ? 18 : 28), paddingBottom: compact ? 30 : 38 }]}>
-            {/* Static subtle wash — static, memoisable, cannot interfere with the keyboard. */}
-            <View style={styles.heroWash} pointerEvents="none" />
-            <Image
-              source={require('../../assets/images/logo.png')}
-              style={{ width: logoSize, height: logoSize, borderRadius: logoSize * 0.24 }}
-            />
+          <LinearGradient
+            colors={DeepGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.hero, { paddingTop: insets.top + (compact ? 18 : 30), paddingBottom: compact ? 36 : 46 }]}
+          >
+            {/* Static soft glows — cannot interfere with the keyboard. */}
+            <View style={styles.glowIndigo} pointerEvents="none" />
+            <View style={styles.glowOrange} pointerEvents="none" />
+            <View style={styles.logoRing}>
+              <Image
+                source={require('../../assets/images/logo.png')}
+                style={{ width: logoSize, height: logoSize, borderRadius: logoSize * 0.24 }}
+              />
+            </View>
             <Text style={[styles.brand, compact && { fontSize: 22, marginTop: 14 }]}>HECKFEST</Text>
             <Text style={styles.tagline}>DISCOVER · COMPETE · CELEBRATE</Text>
-          </View>
+          </LinearGradient>
 
           <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
             <Text style={styles.heading}>{heading}</Text>
@@ -55,17 +62,32 @@ const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
     paddingHorizontal: 24,
-    backgroundColor: Brand.hero,
     overflow: 'hidden',
   },
-  heroWash: {
+  glowIndigo: {
     position: 'absolute',
-    top: -160,
-    left: -80,
-    width: 380,
-    height: 380,
-    borderRadius: 190,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    top: -140,
+    left: -90,
+    width: 340,
+    height: 340,
+    borderRadius: 170,
+    backgroundColor: 'rgba(129, 140, 248, 0.18)',
+  },
+  glowOrange: {
+    position: 'absolute',
+    bottom: -120,
+    right: -80,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(249, 115, 22, 0.12)',
+  },
+  logoRing: {
+    padding: 6,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   brand: {
     color: Brand.heroText,
@@ -84,12 +106,12 @@ const styles = StyleSheet.create({
   sheet: {
     flexGrow: 1,
     backgroundColor: Brand.canvas,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     paddingHorizontal: 24,
     paddingTop: 32,
-    marginTop: -16,
+    marginTop: -22,
   },
-  heading: { fontSize: 24, fontWeight: '800', color: Brand.text, letterSpacing: -0.3 },
-  subheading: { fontSize: 14, color: Brand.textMuted, marginTop: 8, marginBottom: 24, lineHeight: 20 },
+  heading: { fontSize: 26, fontWeight: '800', color: Brand.text, letterSpacing: -0.4 },
+  subheading: { fontSize: 14.5, color: Brand.textMuted, marginTop: 8, marginBottom: 26, lineHeight: 21 },
 });

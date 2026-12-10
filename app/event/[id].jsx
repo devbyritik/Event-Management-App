@@ -1,266 +1,330 @@
-// app/event/[id].js
-
+// app/event/[id].jsx — event details, registration, results.
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
-// import React from  'react';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand, DeepGradient, HeaderOptions, Radius, Shadow } from '../../constants/brand';
+import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
+import { visibilityLabel, visibilityOf } from '../../constants/eventMeta';
+import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
+import useNow from '../../hooks/useNow';
+import { hasEventEnded } from '../../lib/results';
+
+// One labelled row (icon + label + value) in the Event Details card.
+const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
+  <View style={[styles.detailItem, last && { borderBottomWidth: 0 }]}>
+    <View style={[styles.detailIcon, { backgroundColor: bg }]}>
+      <Ionicons name={icon} size={20} color={color} />
+    </View>
+    <View style={{ flex: 1 }}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.detailText}>{value}</Text>
+    </View>
+  </View>
+);
 
 const EventDetailScreen = () => {
-    // --- 1. SET UP STATE AND HOOKS ---
-    const { id } = useLocalSearchParams();
-    const { user } = useAuth();
-    const router = useRouter();
+  const { id } = useLocalSearchParams();
+  const { user } = useAuth();
+  const router = useRouter();
 
-    const [event, setEvent] = useState(null);
-    const [loading, setLoading] = useState(true);
-    
-    // New state for registration logic
-    const [isRegistered, setIsRegistered] = useState(false);
-    const [isRegistering, setIsRegistering] = useState(false);
-    const [isTeamModalVisible, setIsTeamModalVisible] = useState(false);
-    const [userTeams, setUserTeams] = useState([]);
+  const [event, setEvent] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [isRegistered, setIsRegistered] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [isTeamModalVisible, setIsTeamModalVisible] = useState(false);
+  const [userTeams, setUserTeams] = useState([]);
+  const [hasCertificate, setHasCertificate] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const now = useNow();
 
-    // --- 2. FETCH EVENT, REGISTRATION STATUS, AND USER TEAMS ---
-    useEffect(() => {
-        if (!id || !user) return;
+  // Live event doc (so approval / published results show up immediately).
+  useEffect(() => {
+    if (!id) return;
+    const unsub = onSnapshot(doc(db, 'events', String(id)), (snap) => {
+      setEvent(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+      setLoading(false);
+    }, (error) => {
+      console.error('Failed to load event:', error);
+      setLoading(false);
+    });
+    return () => unsub();
+  }, [id]);
 
-        const fetchData = async () => {
-            try {
-                // Fetch event details
-                const docRef = doc(db, 'events', id);
-                const docSnap = await getDoc(docRef);
-                if (docSnap.exists()) {
-                    setEvent({ id: docSnap.id, ...docSnap.data() });
-                }
+  // Registration status, teams, certificate.
+  useEffect(() => {
+    if (!id || !user) return;
+    (async () => {
+      try {
+        const regQuery = query(collection(db, 'registrations'), where('userId', '==', user.uid), where('eventId', '==', id));
+        const regSnapshot = await getDocs(regQuery);
+        if (!regSnapshot.empty) setIsRegistered(true);
 
-                // Check registration status
-                const regQuery = query(collection(db, "registrations"), where("userId", "==", user.uid), where("eventId", "==", id));
-                const regSnapshot = await getDocs(regQuery);
-                if (!regSnapshot.empty) {
-                    setIsRegistered(true);
-                }
+        const teamsSnapshot = await getDocs(query(collection(db, 'teams'), where('leaderId', '==', user.uid)));
+        setUserTeams(teamsSnapshot.docs.map((t) => ({ id: t.id, ...t.data() })));
 
-                // Fetch user's teams
-                const teamsQuery = query(collection(db, "teams"), where("leaderId", "==", user.uid));
-                const teamsSnapshot = await getDocs(teamsQuery);
-                const teamsData = teamsSnapshot.docs.map(teamDoc => ({ id: teamDoc.id, ...teamDoc.data() }));
-                setUserTeams(teamsData);
+        const cert = await getDoc(doc(db, 'certificates', certificateId(String(id), user.uid)));
+        setHasCertificate(cert.exists());
+      } catch (error) {
+        console.error('Failed to fetch registration data:', error);
+      }
+    })();
+  }, [id, user, event?.resultsPublished]);
 
-            } catch (error) {
-                console.error("Failed to fetch event data:", error);
-                Alert.alert("Error", "Could not load event details.");
-            } finally {
-                // This will run whether the fetch succeeds or fails, guaranteeing the loading stops.
-                setLoading(false);
-            }
-        };
-        fetchData();
-    }, [id, user]);
+  const ended = hasEventEnded(event, now);
+  const started = toDate(event?.startDate) ? toDate(event.startDate).getTime() <= now : false;
+  const canPublish = !!event && !!user && event.status === 'approved' && ended && !event.resultsPublished
+    && (canApproveEvent(user, event) || (canCreateEvents(user.role) && event.organizerId === user.uid));
 
-    // --- 3. REGISTRATION HANDLERS ---
-    const handleRegisterPress = () => {
-        if (event.type === 'Individual') {
-            handleIndividualRegistration();
-        } else if (event.type === 'Team') {
-            setIsTeamModalVisible(true);
-        }
-    };
-    
-    const handleIndividualRegistration = async () => {
-        setIsRegistering(true);
-        try {
-            await addDoc(collection(db, "registrations"), {
-    userId: user.uid,
-    eventId: event.id,
-    eventName: event.title,
-    eventStartDate: event.startDate, // <-- YEH ADD KAREIN
-    eventEndDate: event.endDate,
-    location: event.location, // <-- YEH ADD KAREIN
-    registrationDate: serverTimestamp(),
-    type: 'Individual',
-            });
+  // --- REGISTRATION HANDLERS ---
+  const handleRegisterPress = () => {
+    if (ended) return;
+    if (event.type === 'Team') setIsTeamModalVisible(true);
+    else handleRegistration(null);
+  };
 
-            Alert.alert("Success", "You have registered for this event!");
-            setIsRegistered(true);
-        } catch (error) {
-            console.error("Registration failed: ", error);
-            Alert.alert("Error", "Registration failed. Please try again.");
-        } finally {
-            setIsRegistering(false);
-        }
-    };
-
-    const handleTeamRegistration = async (team) => {
-        setIsRegistering(true);
-        setIsTeamModalVisible(false);
-        try {
-            await addDoc(collection(db, "registrations"), {
-    userId: user.uid,
-    eventId: event.id,
-    eventName: event.title,
-    eventStartDate: event.startDate, // <-- YEH ADD KAREIN
-    eventEndDate: event.endDate,
-    location: event.location, // <-- YEH ADD KAREIN
-    registrationDate: serverTimestamp(),
-    type: 'Team',
-    teamId: team.id,
-    teamName: team.teamName,
-            });
-
-            Alert.alert("Success", `Team "${team.teamName}" has been registered!`);
-            setIsRegistered(true);
-        } catch (error) {
-            console.error("Team registration failed: ", error);
-            Alert.alert("Error", "Registration failed. Please try again.");
-        } finally {
-            setIsRegistering(false);
-        }
-    };
-
-    // --- RENDER LOGIC ---
-    if (loading) {
-        return <View style={styles.centered}><ActivityIndicator size="large" color="#18181B" /></View>;
+  // One registration per user per event: the doc id is `${eventId}_${uid}`,
+  // and the Firestore rules forbid overwriting it.
+  const handleRegistration = async (team) => {
+    setIsRegistering(true);
+    setIsTeamModalVisible(false);
+    try {
+      await setDoc(doc(db, 'registrations', certificateId(event.id, user.uid)), {
+        userId: user.uid,
+        userName: user.fullName || '',
+        userInstituteId: user.instituteId || '',
+        eventId: event.id,
+        eventName: event.title,
+        eventStartDate: event.startDate || null,
+        eventEndDate: event.endDate || null,
+        location: event.location || '',
+        registrationDate: serverTimestamp(),
+        type: team ? 'Team' : 'Individual',
+        ...(team ? { teamId: team.id, teamName: team.teamName } : {}),
+      });
+      Alert.alert('Registered 🎉', team ? `Team "${team.teamName}" has been registered!` : 'You have registered for this event!');
+      setIsRegistered(true);
+    } catch (error) {
+      console.error('Registration failed: ', error);
+      Alert.alert('Error', error.code === 'permission-denied'
+        ? 'You are already registered, or registration for this event is closed.'
+        : 'Registration failed. Please try again.');
+    } finally {
+      setIsRegistering(false);
     }
-    if (!event) {
-        return <View style={styles.centered}><Text>Event not found.</Text></View>;
-    }
-    const formatDate = (timestamp) => {
-        if (!timestamp) return 'Not specified';
-        return timestamp.toDate().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-    };
+  };
 
-    return (
-        <SafeAreaView style={styles.container}>
-             <Stack.Screen
-                options={{
-                    // Loading ke waqt title khaali rakhein, aur header ka background white
-                    title: loading ? '' : (event?.title || 'Event Details'),
-                    headerStyle: { backgroundColor: '#fff' },
-                    headerTintColor: '#18181B', // Back button ka color
-                    headerShadowVisible: false, // Loading ke waqt shadow hata dein
-                    headerTitleStyle: { fontWeight: 'bold' },
-                }}
-            />
-            {loading ? (
-                <View style={styles.centered}>
-                    <ActivityIndicator size="large" color="#18181B" />
-                </View>
-            ) : !event ? (
-                <View style={styles.centered}>
-                    <Text>Event not found.</Text>
-                </View>
-            ) : (
-                <>
-            
-            <ScrollView contentContainerStyle={styles.scrollContainer}>
-                {/* ... existing event details UI ... */}
-                <View style={styles.header}>
-                    {/* <Text style={styles.title}>{event.title}</Text> */}
-                    <Text style={styles.tagline}>{event.tagline}</Text>
-                </View>
-                <View style={styles.descriptionContainer}>
-                    <Text style={styles.description}>{event.description}</Text>
-                </View>
-                <View style={styles.detailsContainer}>
-                    <Text style={styles.detailsTitle}>Event Details</Text>
-                    <View style={styles.detailItem}><Ionicons name="cash-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Fee: {event.fee === 0 ? 'Free' : `₹${event.fee}`}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="location-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Location: {event.location}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="people-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Type: {event.type}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="play-forward-circle-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Starts: {formatDate(event.startDate)}</Text></View>
-                    <View style={styles.detailItem}><Ionicons name="stop-circle-outline" size={24} color="#18181B" /><Text style={styles.detailText}>Ends: {formatDate(event.endDate)}</Text></View>
-                </View>
-            </ScrollView>
+  const header = (
+    <Stack.Screen options={{ ...HeaderOptions, title: loading ? '' : (event?.title || 'Event Details') }} />
+  );
 
-            {/* --- 4. DYNAMIC REGISTRATION BUTTON --- */}
-            <View style={styles.footer}>
-                <TouchableOpacity
-                    style={[styles.registerButton, (isRegistered || isRegistering) && styles.disabledButton]}
-                    onPress={handleRegisterPress}
-                    disabled={isRegistered || isRegistering}
-                >
-                    {isRegistering ? (
-                        <ActivityIndicator color="#fff" />
-                    ) : (
-                        <Text style={styles.registerButtonText}>
-                            {isRegistered ? 'Already Registered' : 'Register for Event'}
-                        </Text>
-                    )}
-                </TouchableOpacity>
+  if (loading) {
+    return <View style={styles.centered}>{header}<ActivityIndicator size="large" color={Brand.primary} /></View>;
+  }
+  if (!event) {
+    return <View style={styles.centered}>{header}<Text style={styles.centeredText}>Event not found.</Text></View>;
+  }
+
+  const results = event.results || {};
+  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Join Now — Event is Live' : 'Register for Event';
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {header}
+      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
+        {event.image && !imageFailed ? (
+          <Image source={{ uri: event.image }} style={styles.poster} onError={() => setImageFailed(true)} />
+        ) : null}
+
+        {event.status !== 'approved' && (
+          <View style={[styles.statusBanner, { backgroundColor: event.status === 'rejected' ? Brand.errorBg : Brand.warningSoft }]}>
+            <Ionicons name={event.status === 'rejected' ? 'close-circle-outline' : 'time-outline'} size={18} color={event.status === 'rejected' ? Brand.error : Brand.warning} />
+            <Text style={[styles.statusText, { color: event.status === 'rejected' ? Brand.error : Brand.warning }]}>
+              {event.status === 'rejected' ? 'This event was rejected by an admin.' : 'Awaiting approval from an Organisation Admin.'}
+            </Text>
+          </View>
+        )}
+
+        <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
+          <View style={styles.headerGlow} pointerEvents="none" />
+          <Text style={styles.title}>{event.title}</Text>
+          {event.tagline ? <Text style={styles.tagline}>{event.tagline}</Text> : null}
+          <View style={styles.chipRow}>
+            <View style={styles.chip}>
+              <Ionicons name={event.type === 'Team' ? 'people' : 'person'} size={12} color={Brand.heroText} />
+              <Text style={styles.chipText}>{event.type}</Text>
             </View>
+            <View style={[styles.chip, { backgroundColor: Brand.accent }]}>
+              <Ionicons name="pricetag" size={12} color={Brand.onPrimary} />
+              <Text style={styles.chipText}>{event.fee > 0 ? `₹${event.fee}` : 'Free'}</Text>
+            </View>
+            {ended ? (
+              <View style={styles.chip}><Text style={[styles.chipText, { marginLeft: 0 }]}>ENDED</Text></View>
+            ) : started ? (
+              <View style={[styles.chip, { backgroundColor: Brand.success }]}><Text style={[styles.chipText, { marginLeft: 0 }]}>● LIVE</Text></View>
+            ) : null}
+          </View>
+        </LinearGradient>
 
-            {/* --- 5. TEAM SELECTION MODAL --- */}
-            <Modal
-                animationType="slide"
-                transparent={true}
-                visible={isTeamModalVisible}
-                onRequestClose={() => setIsTeamModalVisible(false)}
-            >
-                <View style={styles.modalContainer}>
-                    <View style={styles.modalContent}>
-                        <Text style={styles.modalTitle}>Select a Team</Text>
-                        {userTeams.length > 0 ? (
-                            <FlatList
-                                data={userTeams}
-                                keyExtractor={(item) => item.id}
-                                renderItem={({ item }) => (
-                                    <TouchableOpacity style={styles.teamItem} onPress={() => handleTeamRegistration(item)}>
-                                        <Text style={styles.teamName}>{item.teamName}</Text>
-                                    </TouchableOpacity>
-                                )}
-                            />
-                        ) : (
-                            <Text style={styles.noTeamsText}>You have no teams. Please create one first.</Text>
-                        )}
-                        <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); router.push('/createTeam'); }}>
-                            <Text style={styles.modalButtonText}>Create New Team</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={[styles.modalButton, styles.cancelButton]} onPress={() => setIsTeamModalVisible(false)}>
-                            <Text style={styles.modalButtonText}>Cancel</Text>
-                        </TouchableOpacity>
-                    </View>
+        {event.resultsPublished && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.detailsTitle}>🏆 Results</Text>
+            {[1, 2, 3].filter((p) => results[p]).length === 0 ? (
+              <Text style={styles.description}>Results are out — all participants received participation certificates.</Text>
+            ) : [1, 2, 3].filter((p) => results[p]).map((p) => (
+              <View key={p} style={[styles.winnerRow, { backgroundColor: POSITION_META[p].bg }]}>
+                <Text style={{ fontSize: 22 }}>{POSITION_META[p].medal}</Text>
+                <View style={{ marginLeft: 10, flex: 1 }}>
+                  <Text style={styles.winnerName}>{results[p].name}{results[p].userId === user?.uid ? ' (you)' : ''}</Text>
+                  <Text style={[styles.winnerPos, { color: POSITION_META[p].color }]}>{POSITION_META[p].label}{results[p].teamName ? ` · ${results[p].teamName}` : ''}</Text>
                 </View>
-            </Modal>
-            </>
+              </View>
+            ))}
+            {hasCertificate && (
+              <TouchableOpacity style={styles.certLink} onPress={() => router.push('/myCertificates')}>
+                <Ionicons name="ribbon" size={16} color={Brand.primary} />
+                <Text style={styles.certLinkText}>View my certificate</Text>
+              </TouchableOpacity>
             )}
-        </SafeAreaView>
-    );
+          </View>
+        )}
+
+        <View style={styles.sectionCard}>
+          <Text style={styles.detailsTitle}>About this event</Text>
+          <Text style={styles.description}>{event.description}</Text>
+        </View>
+
+        <View style={styles.sectionCard}>
+          <Text style={styles.detailsTitle}>Event Details</Text>
+          <DetailRow icon="cash-outline" label="Fee" value={event.fee > 0 ? `₹${event.fee}` : 'Free'} color={Brand.success} bg={Brand.successSoft} />
+          <DetailRow icon="location-outline" label="Location" value={event.location || '—'} color={Brand.accentText} bg={Brand.accentSoft} />
+          <DetailRow icon="people-outline" label="Type" value={event.type} color={Brand.violet} bg={Brand.violetSoft} />
+          {event.maxParticipants ? <DetailRow icon="body-outline" label="Max participants" value={String(event.maxParticipants)} color={Brand.info} bg={Brand.infoSoft} /> : null}
+          <DetailRow icon="play-circle-outline" label="Starts" value={formatDateTime(event.startDate)} />
+          <DetailRow icon="stop-circle-outline" label="Ends" value={formatDateTime(event.endDate)} color={Brand.info} bg={Brand.infoSoft} />
+          <DetailRow icon="business-outline" label="Organisation" value={event.orgName || 'Open event (no organisation)'} color={Brand.primary} bg={Brand.primarySoft} />
+          <DetailRow icon={visibilityOf(event) === 'org' ? 'lock-closed-outline' : 'globe-outline'} label="Open to" value={visibilityLabel(event)} color={Brand.warning} bg={Brand.warningSoft} />
+          {event.category ? <DetailRow icon="pricetag-outline" label="Category" value={event.category} color={Brand.violet} bg={Brand.violetSoft} /> : null}
+          <DetailRow icon="person-circle-outline" label="Organizer" value={`${event.organizerName || '—'}${event.department ? ` · ${event.department}` : ''}`} color={Brand.textMuted} bg={Brand.surfaceAlt} last />
+        </View>
+      </ScrollView>
+
+      <View style={styles.footer}>
+        {canPublish && (
+          <TouchableOpacity style={styles.publishButton} onPress={() => router.push(`/results/${event.id}`)} activeOpacity={0.85}>
+            <Ionicons name="trophy" size={18} color="#fff" />
+            <Text style={styles.publishText}>Publish Results & Certificates</Text>
+          </TouchableOpacity>
+        )}
+        {event.status === 'approved' && (
+          <TouchableOpacity
+            style={[styles.registerButton, (isRegistered || isRegistering || ended) && styles.disabledButton, isRegistered && styles.registeredButton]}
+            onPress={handleRegisterPress}
+            disabled={isRegistered || isRegistering || ended}
+            activeOpacity={0.85}
+          >
+            {isRegistering ? (
+              <ActivityIndicator color={Brand.onPrimary} />
+            ) : (
+              <View style={styles.registerButtonContent}>
+                <Ionicons name={isRegistered ? 'checkmark-circle' : ended ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
+                <Text style={[styles.registerButtonText, isRegistered && { color: Brand.success }]}>{registerLabel}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* --- TEAM SELECTION MODAL --- */}
+      <Modal animationType="slide" transparent visible={isTeamModalVisible} onRequestClose={() => setIsTeamModalVisible(false)}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHandle} />
+            <Text style={styles.modalTitle}>Select a Team</Text>
+            <Text style={styles.modalSubtitle}>Choose which team to register for this event.</Text>
+            {userTeams.length > 0 ? (
+              <FlatList
+                data={userTeams}
+                keyExtractor={(item) => item.id}
+                style={{ maxHeight: 280 }}
+                renderItem={({ item }) => (
+                  <TouchableOpacity style={styles.teamItem} onPress={() => handleRegistration(item)}>
+                    <View style={styles.teamIcon}><Ionicons name="people" size={18} color={Brand.primary} /></View>
+                    <Text style={styles.teamName}>{item.teamName}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+                  </TouchableOpacity>
+                )}
+              />
+            ) : (
+              <Text style={styles.noTeamsText}>You have no teams. Please create one first.</Text>
+            )}
+            <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); router.push('/createTeam'); }}>
+              <Ionicons name="add" size={18} color={Brand.onPrimary} />
+              <Text style={styles.modalButtonText}>Create New Team</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.modalButton, styles.cancelButton]} onPress={() => setIsTeamModalVisible(false)}>
+              <Text style={[styles.modalButtonText, styles.cancelButtonText]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
 };
 
-// --- 6. ADD NEW STYLES ---
 const styles = StyleSheet.create({
-    // ... existing styles
-    container: { flex: 1, backgroundColor: '#FAFAF9' },
-    centered: { flex: 1, justifyContent: 'center', alignItems: 'center' ,  backgroundColor: '#FAFAF9', },
-    scrollContainer: { paddingBottom: 100 }, // Increased padding for button
-    header: { backgroundColor: 'white', padding: 20, borderBottomWidth: 1, borderBottomColor: '#eee' },
-    title: { fontSize: 28, fontWeight: 'bold', color: '#333' },
-    tagline: { fontSize: 16, color: 'black', marginTop: 4, textAlign: 'center' },
-    descriptionContainer: { padding: 20, backgroundColor: '#fff', margin: 0, borderRadius: 12 },
-    description: { fontSize: 16, lineHeight: 24, color: '#444' },
-    detailsContainer: { marginHorizontal: 16, marginTop: 10 },
-    detailsTitle: { fontSize: 20, fontWeight: 'bold', color: '#333', marginBottom: 15, paddingLeft: 5 },
-    detailItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', padding: 15, borderRadius: 10, marginBottom: 10 },
-    detailText: { fontSize: 16, marginLeft: 15, color: '#333', flex: 1 },
-    // Footer and Button Styles
-    footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, backgroundColor: '#FAFAF9', borderTopWidth: 1, borderColor: '#eee' },
-    registerButton: { backgroundColor: '#18181B', padding: 18, borderRadius: 12, alignItems: 'center' },
-    registerButtonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
-    disabledButton: { backgroundColor: '#a991d4' },
-    // Modal Styles
-    modalContainer: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-    modalContent: { backgroundColor: 'white', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
-    modalTitle: { fontSize: 22, fontWeight: 'bold', textAlign: 'center', marginBottom: 20 },
-    teamItem: { padding: 15, borderBottomWidth: 1, borderBottomColor: '#eee' },
-    teamName: { fontSize: 18 },
-    noTeamsText: { textAlign: 'center', fontSize: 16, color: 'gray', marginVertical: 20 },
-    modalButton: { backgroundColor: '#18181B', padding: 15, borderRadius: 10, alignItems: 'center', marginTop: 10 },
-    modalButtonText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-    cancelButton: { backgroundColor: 'gray' },
+  container: { flex: 1, backgroundColor: Brand.canvas },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas },
+  centeredText: { fontSize: 16, color: Brand.textMuted },
+  scrollContainer: { padding: 16, paddingBottom: 170 },
+  poster: { width: '100%', height: 190, borderRadius: Radius.xl, marginBottom: 14, backgroundColor: Brand.heroAlt },
+  statusBanner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 14 },
+  statusText: { marginLeft: 8, fontWeight: '600', fontSize: 13.5, flex: 1 },
+  header: { padding: 22, borderRadius: Radius.xl, overflow: 'hidden' },
+  headerGlow: { position: 'absolute', top: -60, right: -40, width: 180, height: 180, borderRadius: 90, backgroundColor: 'rgba(249,115,22,0.16)' },
+  title: { fontSize: 26, fontWeight: '800', color: Brand.heroText, letterSpacing: -0.4 },
+  tagline: { fontSize: 15, color: Brand.heroTextMuted, marginTop: 6, lineHeight: 21 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill },
+  chipText: { color: Brand.heroText, fontSize: 12.5, fontWeight: '700', marginLeft: 5 },
+  sectionCard: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 18, marginTop: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  description: { fontSize: 15, lineHeight: 23, color: Brand.textMuted },
+  detailsTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginBottom: 10, letterSpacing: -0.2 },
+  detailItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Brand.border },
+  detailIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
+  detailLabel: { fontSize: 12, color: Brand.textSubtle, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6 },
+  detailText: { fontSize: 15.5, color: Brand.text, fontWeight: '600', marginTop: 2 },
+  winnerRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 8 },
+  winnerName: { fontSize: 15.5, fontWeight: '700', color: Brand.text },
+  winnerPos: { fontSize: 12.5, fontWeight: '700', marginTop: 1 },
+  certLink: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
+  certLinkText: { color: Brand.primary, fontWeight: '700', marginLeft: 6 },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, backgroundColor: Brand.surface, borderTopWidth: 1, borderColor: Brand.border, gap: 10 },
+  publishButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 14, borderRadius: Radius.md },
+  publishText: { color: '#fff', fontWeight: '700', fontSize: 15.5, marginLeft: 8 },
+  registerButton: { backgroundColor: Brand.primary, paddingVertical: 16, borderRadius: Radius.md, alignItems: 'center', shadowColor: Brand.primary, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 5 },
+  registerButtonContent: { flexDirection: 'row', alignItems: 'center' },
+  registerButtonText: { color: Brand.onPrimary, fontSize: 17, fontWeight: '700', marginLeft: 8 },
+  disabledButton: { backgroundColor: Brand.primaryLight, shadowOpacity: 0, elevation: 0 },
+  registeredButton: { backgroundColor: Brand.successSoft },
+  modalContainer: { flex: 1, justifyContent: 'flex-end', backgroundColor: Brand.overlay },
+  modalContent: { backgroundColor: Brand.surface, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingTop: 10, paddingBottom: 30 },
+  modalHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Brand.borderStrong, marginBottom: 16 },
+  modalTitle: { fontSize: 21, fontWeight: '800', color: Brand.text, textAlign: 'center' },
+  modalSubtitle: { fontSize: 14, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 16 },
+  teamItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: Radius.md, borderWidth: 1, borderColor: Brand.border, marginBottom: 8, backgroundColor: Brand.surface },
+  teamIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  teamName: { fontSize: 16, fontWeight: '600', color: Brand.text, flex: 1 },
+  noTeamsText: { textAlign: 'center', fontSize: 15, color: Brand.textSubtle, marginVertical: 20 },
+  modalButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, padding: 15, borderRadius: Radius.md, alignItems: 'center', marginTop: 10 },
+  modalButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700', marginLeft: 4 },
+  cancelButton: { backgroundColor: Brand.surfaceAlt },
+  cancelButtonText: { color: Brand.textMuted, marginLeft: 0 },
 });
 
 export default EventDetailScreen;

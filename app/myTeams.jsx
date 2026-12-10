@@ -4,6 +4,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 
@@ -42,34 +43,42 @@ const MyTeamsScreen = () => {
     if (loading) {
         return (
             <View style={styles.centered}>
-                <ActivityIndicator size="large" color="#18181B" />
+                <ActivityIndicator size="large" color={Brand.primary} />
             </View>
         );
     }
 
     // --- Render function for the FlatList ---
     const renderTeamItem = ({ item }) => (
-        <TouchableOpacity style={styles.teamCard} onPress={() => {/* Navigate to team details later */}}>
+        <TouchableOpacity style={styles.teamCard} activeOpacity={0.8} onPress={() => {/* Navigate to team details later */}}>
             <View style={styles.teamInfo}>
-                <Ionicons name="people-circle-outline" size={40} color="#18181B" />
+                <View style={styles.teamAvatar}>
+                    <Text style={styles.teamAvatarText}>{(item.teamName || '?').charAt(0).toUpperCase()}</Text>
+                </View>
                 <View style={styles.teamText}>
                     <Text style={styles.teamName}>{item.teamName}</Text>
-                    <Text style={styles.teamMeta}>
-                        {item.members.length} Member{item.members.length !== 1 ? 's' : ''}
-                    </Text>
+                    <View style={styles.teamMetaRow}>
+                        <Ionicons name="people-outline" size={13} color={Brand.textSubtle} />
+                        <Text style={styles.teamMeta}>
+                            {item.members.length} Member{item.members.length !== 1 ? 's' : ''}
+                        </Text>
+                    </View>
                 </View>
             </View>
-            <Ionicons name="chevron-forward-outline" size={24} color="gray" />
+            <Ionicons name="chevron-forward" size={20} color={Brand.placeholder} />
         </TouchableOpacity>
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
             {teams.length === 0 ? (
                 <View style={styles.centered}>
-                    <Ionicons name="sad-outline" size={60} color="#ccc" />
+                    <View style={styles.emptyIcon}>
+                        <Ionicons name="people-outline" size={34} color={Brand.primary} />
+                    </View>
                     <Text style={styles.emptyText}>You haven&apos;t created any teams yet.</Text>
                     <TouchableOpacity onPress={() => router.push('/createTeam')} style={styles.createButton}>
+                        <Ionicons name="add" size={18} color={Brand.onPrimary} />
                         <Text style={styles.createButtonText}>Create Your First Team</Text>
                     </TouchableOpacity>
                 </View>
@@ -88,65 +97,96 @@ const MyTeamsScreen = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FAFAF9',
+        backgroundColor: Brand.canvas,
     },
     centered: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
+        backgroundColor: Brand.canvas,
     },
     listContainer: {
         padding: 16,
     },
+    emptyIcon: {
+        width: 76,
+        height: 76,
+        borderRadius: 38,
+        backgroundColor: Brand.primarySoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     emptyText: {
-        fontSize: 18,
-        color: 'gray',
+        fontSize: 16,
+        color: Brand.textMuted,
         marginTop: 16,
         textAlign: 'center',
     },
     createButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
         marginTop: 20,
-        backgroundColor: '#18181B',
+        backgroundColor: Brand.primary,
         paddingVertical: 12,
-        paddingHorizontal: 24,
-        borderRadius: 10,
+        paddingHorizontal: 22,
+        borderRadius: Radius.md,
+        ...Shadow.md,
     },
     createButtonText: {
-        color: 'white',
-        fontSize: 16,
-        fontWeight: 'bold',
+        color: Brand.onPrimary,
+        fontSize: 15.5,
+        fontWeight: '700',
+        marginLeft: 6,
     },
     teamCard: {
-        backgroundColor: 'white',
-        borderRadius: 12,
-        padding: 16,
+        backgroundColor: Brand.surface,
+        borderRadius: Radius.lg,
+        padding: 14,
         marginBottom: 12,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.1,
-        shadowRadius: 2,
+        borderWidth: 1,
+        borderColor: Brand.border,
+        ...Shadow.sm,
     },
     teamInfo: {
         flexDirection: 'row',
         alignItems: 'center',
+        flex: 1,
+    },
+    teamAvatar: {
+        width: 46,
+        height: 46,
+        borderRadius: 14,
+        backgroundColor: Brand.primarySoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    teamAvatarText: {
+        fontSize: 19,
+        fontWeight: '800',
+        color: Brand.primary,
     },
     teamText: {
-        marginLeft: 12,
+        marginLeft: 14,
+        flex: 1,
     },
     teamName: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#333',
+        fontSize: 16.5,
+        fontWeight: '700',
+        color: Brand.text,
+    },
+    teamMetaRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 4,
     },
     teamMeta: {
-        fontSize: 14,
-        color: 'gray',
-        marginTop: 2,
+        fontSize: 13,
+        color: Brand.textSubtle,
+        marginLeft: 4,
     },
 });
 

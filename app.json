@@ -31,13 +31,14 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#18181B",
+          "backgroundColor": "#1E1B4B",
           "dark": {
             "image": "./assets/images/splash-icon.png",
-            "backgroundColor": "#18181B"
+            "backgroundColor": "#1E1B4B"
           }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -157,18 +157,18 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   forgot: { alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 16 },
-  forgotText: { color: Brand.accent, fontSize: 13.5, fontWeight: '600' },
+  forgotText: { color: Brand.primary, fontSize: 13.5, fontWeight: '600' },
   formError: {
     backgroundColor: Brand.errorBg,
-    borderRadius: 10,
-    paddingVertical: 11,
+    borderRadius: 12,
+    paddingVertical: 12,
     paddingHorizontal: 14,
     marginBottom: 16,
-    borderLeftWidth: 3,
-    borderLeftColor: Brand.error,
+    borderWidth: 1,
+    borderColor: Brand.errorSoft,
   },
   formErrorText: { color: Brand.error, fontSize: 13.5 },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 28, flexWrap: 'wrap' },
   footerText: { color: Brand.textMuted, fontSize: 14 },
-  footerLink: { color: Brand.text, fontSize: 14, fontWeight: '700' },
+  footerLink: { color: Brand.primary, fontSize: 14, fontWeight: '700' },
 });
