@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import 'react-native-reanimated';
 
 import AnimatedSplash from '../components/AnimatedSplash';
+import NotificationsManager from '../components/NotificationsManager';
 import { Brand, HeaderOptions } from '../constants/brand';
 import { AuthProvider, useAuth } from '../context/Authcontext';
 import { auth } from '../firebaseConfig';
@@ -100,10 +101,12 @@ function RootNavigator() {
           <Stack.Screen name="manageEvents" options={{ ...modalScreen, title: 'Manage Events' }} />
           <Stack.Screen name="joinOrganization" options={{ ...modalScreen, title: 'Join Organisation' }} />
           <Stack.Screen name="organizations" options={{ ...modalScreen, title: 'Organisations' }} />
+          <Stack.Screen name="announcements" options={{ ...modalScreen, title: 'Announcements' }} />
           <Stack.Screen name="organization/[id]" options={{ ...HeaderOptions, title: 'Organisation' }} />
           <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />
           <Stack.Screen name="+not-found" />
-</Stack>
+        </Stack>
+        <NotificationsManager uid={user?.uid || null} />
       </ThemeProvider>
       )}
       {!splashDone && <AnimatedSplash ready={ready} onFinish={finishSplash} />}

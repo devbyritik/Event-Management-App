@@ -1,9 +1,9 @@
 // app/event/[id].jsx — event details, registration, results.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, DeepGradient, HeaderOptions, Radius, Shadow } from '../../constants/brand';
@@ -41,7 +41,27 @@ const EventDetailScreen = () => {
   const [userTeams, setUserTeams] = useState([]);
   const [hasCertificate, setHasCertificate] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  // Set when the user leaves to create a team from the team picker, so the
+  // picker re-opens (with the new team in it) when they come back.
+  const reopenTeamPicker = useRef(false);
   const now = useNow();
+
+  // Live list of the user's teams — a team created while this screen is open
+  // shows up in the picker straight away.
+  useEffect(() => {
+    if (!user) return;
+    const unsub = onSnapshot(query(collection(db, 'teams'), where('leaderId', '==', user.uid)), (snap) => {
+      setUserTeams(snap.docs.map((t) => ({ id: t.id, ...t.data() })));
+    }, (error) => console.error('Failed to load teams:', error));
+    return () => unsub();
+  }, [user]);
+
+  useFocusEffect(useCallback(() => {
+    if (reopenTeamPicker.current) {
+      reopenTeamPicker.current = false;
+      setIsTeamModalVisible(true);
+    }
+  }, []));
 
   // Live event doc (so approval / published results show up immediately).
   useEffect(() => {
@@ -64,9 +84,6 @@ const EventDetailScreen = () => {
         const regQuery = query(collection(db, 'registrations'), where('userId', '==', user.uid), where('eventId', '==', id));
         const regSnapshot = await getDocs(regQuery);
         if (!regSnapshot.empty) setIsRegistered(true);
-
-        const teamsSnapshot = await getDocs(query(collection(db, 'teams'), where('leaderId', '==', user.uid)));
-        setUserTeams(teamsSnapshot.docs.map((t) => ({ id: t.id, ...t.data() })));
 
         const cert = await getDoc(doc(db, 'certificates', certificateId(String(id), user.uid)));
         setHasCertificate(cert.exists());
@@ -255,7 +272,13 @@ const EventDetailScreen = () => {
                 renderItem={({ item }) => (
                   <TouchableOpacity style={styles.teamItem} onPress={() => handleRegistration(item)}>
                     <View style={styles.teamIcon}><Ionicons name="people" size={18} color={Brand.primary} /></View>
-                    <Text style={styles.teamName}>{item.teamName}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.teamName}>{item.teamName}</Text>
+                      <Text style={styles.teamMembers} numberOfLines={1}>
+                        {(item.members || []).length} member{(item.members || []).length !== 1 ? 's' : ''}
+                        {(item.members || []).length ? ` · ${(item.members || []).map((m) => m.name).join(', ')}` : ''}
+                      </Text>
+                    </View>
                     <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
                   </TouchableOpacity>
                 )}
@@ -263,7 +286,7 @@ const EventDetailScreen = () => {
             ) : (
               <Text style={styles.noTeamsText}>You have no teams. Please create one first.</Text>
             )}
-            <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); router.push('/createTeam'); }}>
+            <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); reopenTeamPicker.current = true; router.push('/createTeam'); }}>
               <Ionicons name="add" size={18} color={Brand.onPrimary} />
               <Text style={styles.modalButtonText}>Create New Team</Text>
             </TouchableOpacity>
@@ -319,7 +342,8 @@ const styles = StyleSheet.create({
   modalSubtitle: { fontSize: 14, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 16 },
   teamItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: Radius.md, borderWidth: 1, borderColor: Brand.border, marginBottom: 8, backgroundColor: Brand.surface },
   teamIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  teamName: { fontSize: 16, fontWeight: '600', color: Brand.text, flex: 1 },
+  teamName: { fontSize: 16, fontWeight: '600', color: Brand.text },
+  teamMembers: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
   noTeamsText: { textAlign: 'center', fontSize: 15, color: Brand.textSubtle, marginVertical: 20 },
   modalButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, padding: 15, borderRadius: Radius.md, alignItems: 'center', marginTop: 10 },
   modalButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700', marginLeft: 4 },

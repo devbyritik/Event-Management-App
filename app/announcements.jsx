@@ -1,0 +1,321 @@
+// app/announcements.jsx — every announcement visible to the user (live),
+// plus a composer for staff (System Admin, Organisation Admin, Department Head).
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { useState } from 'react';
+import {
+  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform,
+  ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import AnnouncementCard from '../components/AnnouncementCard';
+import { Brand, Radius, Shadow } from '../constants/brand';
+import { normalizeRole } from '../constants/roles';
+import { useAuth } from '../context/Authcontext';
+import { db } from '../firebaseConfig';
+import useNow from '../hooks/useNow';
+import {
+  ANNOUNCEMENT_LIMITS, audienceOptions, canDeleteAnnouncement, canPostAnnouncements,
+  deleteAnnouncement,
+} from '../lib/announcements';
+import { useAnnouncementFeed } from '../lib/announcementFeed';
+import { useReadState } from '../lib/readState';
+
+function Composer({ visible, onClose, user }) {
+  const options = audienceOptions(user);
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [important, setImportant] = useState(false);
+  const [scope, setScope] = useState(options[0]?.key || 'public');
+  const [saving, setSaving] = useState(false);
+
+  const reset = () => { setTitle(''); setMessage(''); setImportant(false); setScope(options[0]?.key || 'public'); };
+
+  const submit = async () => {
+    const t = title.trim();
+    const m = message.trim();
+    if (!t) return Alert.alert('Add a title', 'Please write a short title for the announcement.');
+    if (!options.some((o) => o.key === scope)) return Alert.alert('Choose who sees it', 'Please select an audience.');
+    setSaving(true);
+    try {
+      await addDoc(collection(db, 'announcements'), {
+        title: t,
+        message: m,
+        priority: important ? 'important' : 'normal',
+        scope,
+        orgId: user.orgId || '',
+        orgName: user.orgName || '',
+        authorId: user.uid,
+        authorName: user.fullName || '',
+        authorRole: normalizeRole(user.role),
+        createdAt: serverTimestamp(),
+      });
+      reset();
+      onClose();
+    } catch (error) {
+      console.error('Post announcement failed:', error);
+      Alert.alert('Could not post', error.code === 'permission-denied'
+        ? 'You are not allowed to post to this audience. Make sure the latest Firestore rules are published.'
+        : 'Please check your connection and try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.sheetBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.sheet}>
+          <View style={styles.handle} />
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>New Announcement</Text>
+            <TouchableOpacity onPress={onClose} hitSlop={10}><Ionicons name="close" size={24} color={Brand.textSubtle} /></TouchableOpacity>
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <Text style={styles.label}>Title</Text>
+            <TextInput
+              style={styles.input}
+              value={title}
+              onChangeText={setTitle}
+              placeholder="e.g. Hackathon venue changed to Hall B"
+              placeholderTextColor={Brand.placeholder}
+              selectionColor={Brand.primary}
+              maxLength={ANNOUNCEMENT_LIMITS.title}
+            />
+            <Text style={styles.counter}>{title.length}/{ANNOUNCEMENT_LIMITS.title}</Text>
+
+            <Text style={styles.label}>Message <Text style={styles.optional}>(optional)</Text></Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Add the details people need to know"
+              placeholderTextColor={Brand.placeholder}
+              selectionColor={Brand.primary}
+              maxLength={ANNOUNCEMENT_LIMITS.message}
+              multiline
+              textAlignVertical="top"
+            />
+            <Text style={styles.counter}>{message.length}/{ANNOUNCEMENT_LIMITS.message}</Text>
+
+            <Text style={styles.label}>Who should see it?</Text>
+            <View style={styles.audienceRow}>
+              {options.map((o) => {
+                const active = scope === o.key;
+                return (
+                  <TouchableOpacity key={o.key} style={[styles.audience, active && styles.audienceActive]} onPress={() => setScope(o.key)}>
+                    <Ionicons name={o.icon} size={16} color={active ? Brand.onPrimary : Brand.primary} />
+                    <Text style={[styles.audienceText, active && { color: Brand.onPrimary }]} numberOfLines={1}>{o.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.switchTitle}>Mark as important</Text>
+                <Text style={styles.switchHint}>Highlighted in red on everyone&apos;s dashboard</Text>
+              </View>
+              <Switch
+                value={important}
+                onValueChange={setImportant}
+                trackColor={{ true: Brand.error, false: Brand.borderStrong }}
+                thumbColor={Brand.surface}
+              />
+            </View>
+          </ScrollView>
+
+          <TouchableOpacity style={[styles.postButton, saving && { opacity: 0.7 }]} onPress={submit} disabled={saving} activeOpacity={0.85}>
+            {saving ? <ActivityIndicator color={Brand.onPrimary} /> : (
+              <>
+                <Ionicons name="send" size={16} color={Brand.onPrimary} />
+                <Text style={styles.postText}>Post Announcement</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export default function AnnouncementsScreen() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const { compose } = useLocalSearchParams();
+  const now = useNow(30000);
+  const { items, loading, error } = useAnnouncementFeed(user, now);
+  const canPost = canPostAnnouncements(user);
+  const [composerOpen, setComposerOpen] = useState(canPost && compose === '1');
+  const { isUnread, markRead, markAllRead } = useReadState(user?.uid);
+  const [filter, setFilter] = useState('all');
+
+  const unreadItems = items.filter((a) => isUnread(a, now));
+  const unreadCount = unreadItems.length;
+  const shown = filter === 'unread' ? unreadItems : items;
+  const feedIds = items.map((a) => a.id);
+
+  // Tapping an item marks it read, then opens what it is about (if anything).
+  const openItem = (item) => {
+    markRead(item.id, feedIds);
+    if (item.openCertificates) router.push('/myCertificates');
+    else if (item.eventId) router.push(`/event/${item.eventId}`);
+  };
+
+  const confirmMarkAll = () => {
+    Alert.alert('Mark all as read?', `${unreadCount} unread item${unreadCount !== 1 ? 's' : ''} will be marked as read.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Mark all as read', onPress: () => { markAllRead(items); setFilter('all'); } },
+    ]);
+  };
+
+  const confirmDelete = (a) => {
+    Alert.alert('Delete announcement?', `"${a.title}" will be removed for everyone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive', onPress: () => deleteAnnouncement(a.id).catch((e) => {
+          console.error('Delete announcement failed:', e);
+          Alert.alert('Error', 'Could not delete the announcement.');
+        }),
+      },
+    ]);
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {loading ? (
+        <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>
+      ) : (
+        <FlatList
+          data={shown}
+          keyExtractor={(a) => a.id}
+          contentContainerStyle={[styles.list, shown.length === 0 && { flexGrow: 1 }]}
+          ListHeaderComponent={items.length > 0 ? (
+            <View style={styles.toolbar}>
+              <View style={styles.tabs}>
+                {[
+                  { key: 'all', label: 'All' },
+                  { key: 'unread', label: unreadCount ? `Unread (${unreadCount})` : 'Unread' },
+                ].map((t) => {
+                  const active = filter === t.key;
+                  return (
+                    <TouchableOpacity key={t.key} style={[styles.tab, active && styles.tabActive]} onPress={() => setFilter(t.key)}>
+                      <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TouchableOpacity
+                style={[styles.markAll, !unreadCount && { opacity: 0.4 }]}
+                onPress={confirmMarkAll}
+                disabled={!unreadCount}
+                accessibilityLabel="Mark all as read"
+              >
+                <Ionicons name="checkmark-done" size={16} color={Brand.primary} />
+                <Text style={styles.markAllText}>Mark all read</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          renderItem={({ item }) => (
+            <AnnouncementCard
+              item={item}
+              now={now}
+              unread={isUnread(item, now)}
+              onPress={() => openItem(item)}
+              onDelete={!item.auto && canDeleteAnnouncement(user, item) ? () => confirmDelete(item) : undefined}
+            />
+          )}
+          ListEmptyComponent={filter === 'unread' && items.length > 0 ? (
+            <View style={styles.centered}>
+              <View style={styles.emptyIcon}><Ionicons name="checkmark-done" size={32} color={Brand.success} /></View>
+              <Text style={styles.emptyTitle}>All caught up!</Text>
+              <Text style={styles.emptyText}>You have no unread announcements.</Text>
+            </View>
+          ) : (
+            <View style={styles.centered}>
+              <View style={styles.emptyIcon}><Ionicons name="megaphone-outline" size={32} color={Brand.primary} /></View>
+              <Text style={styles.emptyTitle}>{error ? 'Could not load announcements' : 'No announcements yet'}</Text>
+              <Text style={styles.emptyText}>
+                {error
+                  ? 'Check your connection, and make sure the latest Firestore rules are published.'
+                  : canPost
+                    ? 'Post the first one to keep everyone in the loop.'
+                    : 'News from organisers, reminders for events you joined and your results will appear here.'}
+              </Text>
+            </View>
+          )}
+        />
+      )}
+
+      {canPost && (
+        <TouchableOpacity style={styles.fab} onPress={() => setComposerOpen(true)} activeOpacity={0.85} accessibilityLabel="New announcement">
+          <Ionicons name="add" size={22} color={Brand.onPrimary} />
+          <Text style={styles.fabText}>Announce</Text>
+        </TouchableOpacity>
+      )}
+
+      {canPost && <Composer visible={composerOpen} onClose={() => setComposerOpen(false)} user={user} />}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Brand.canvas },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  list: { padding: 16, paddingBottom: 100 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  tabs: { flexDirection: 'row', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.pill, padding: 3 },
+  tab: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.pill },
+  tabActive: { backgroundColor: Brand.surface, ...Shadow.sm },
+  tabText: { fontSize: 13, fontWeight: '700', color: Brand.textSubtle },
+  tabTextActive: { color: Brand.primary },
+  markAll: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: Brand.primarySoft },
+  markAllText: { marginLeft: 4, fontSize: 12.5, fontWeight: '700', color: Brand.primary },
+  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginTop: 14 },
+  emptyText: { fontSize: 14, color: Brand.textMuted, marginTop: 6, textAlign: 'center', lineHeight: 20 },
+  fab: {
+    position: 'absolute', right: 20, bottom: 28,
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: Brand.primary, paddingHorizontal: 18, height: 50, borderRadius: 25,
+    ...Shadow.lg,
+  },
+  fabText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 15, marginLeft: 6 },
+  // Composer
+  sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: Brand.overlay },
+  sheet: {
+    backgroundColor: Brand.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 20, paddingBottom: 24, paddingTop: 10, maxHeight: '90%',
+  },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Brand.borderStrong, marginBottom: 10 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  sheetTitle: { fontSize: 19, fontWeight: '800', color: Brand.text },
+  label: { fontSize: 13, fontWeight: '700', color: Brand.text, marginTop: 12, marginBottom: 6 },
+  optional: { fontWeight: '500', color: Brand.textSubtle },
+  input: {
+    borderWidth: 1.5, borderColor: Brand.inputBorder, borderRadius: Radius.md,
+    paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Brand.text, backgroundColor: Brand.surface,
+  },
+  textArea: { minHeight: 110 },
+  counter: { alignSelf: 'flex-end', fontSize: 11.5, color: Brand.placeholder, marginTop: 4 },
+  audienceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  audience: {
+    flexDirection: 'row', alignItems: 'center', maxWidth: '100%',
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.pill,
+    borderWidth: 1.5, borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft,
+  },
+  audienceActive: { backgroundColor: Brand.primary, borderColor: Brand.primary },
+  audienceText: { marginLeft: 6, fontWeight: '700', color: Brand.primary, fontSize: 14, flexShrink: 1 },
+  switchRow: {
+    flexDirection: 'row', alignItems: 'center', marginTop: 16, padding: 14,
+    borderRadius: Radius.md, backgroundColor: Brand.surfaceAlt,
+  },
+  switchTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
+  switchHint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
+  postButton: {
+    marginTop: 16, height: 52, borderRadius: Radius.md, backgroundColor: Brand.primary,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', ...Shadow.md,
+  },
+  postText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 16, marginLeft: 8 },
+});
