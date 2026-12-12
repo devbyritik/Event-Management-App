@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert,ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 // --- Import Firebase services and auth hook ---
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
 
 const CreateTeamScreen = () => {
   const { user } = useAuth(); // Get the currently logged-in user
@@ -39,15 +40,15 @@ const CreateTeamScreen = () => {
   // --- Function to save the team to Firebase ---
   const handleSaveTeam = async () => {
     if (!teamName.trim()) {
-      Alert.alert("Error", "Please enter a team name.");
+      appAlert("Error", "Please enter a team name.");
       return;
     }
     if (members.some(m => !m.name.trim() || !m.contact.trim())) {
-      Alert.alert("Error", "Please fill in all details for every member.");
+      appAlert("Error", "Please fill in all details for every member.");
       return;
     }
     if (!user) {
-      Alert.alert("Error", "You must be logged in to create a team.");
+      appAlert("Error", "You must be logged in to create a team.");
       return;
     }
 
@@ -62,12 +63,12 @@ const CreateTeamScreen = () => {
         createdAt: serverTimestamp(),
       });
 
-      Alert.alert("Success", "Your team has been created successfully!");
+      appAlert("Success", "Your team has been created successfully!");
       router.back(); // Go back to the previous screen
 
     } catch (error) {
       console.error("Error creating team: ", error);
-      Alert.alert("Error", "Could not create team. Please try again.");
+      appAlert("Error", "Could not create team. Please try again.");
     } finally {
       setLoading(false);
     }

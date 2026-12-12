@@ -45,3 +45,4 @@ app-example
 
 # Firebase security rules (kept local; publish via Firebase console)
 firestore.rules
+storage.rules

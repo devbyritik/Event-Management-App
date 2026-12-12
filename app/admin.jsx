@@ -9,11 +9,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { collection, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
+import FeatureToggle from '../components/FeatureToggle';
 import RoleBadge from '../components/RoleBadge';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import OrgPicker from '../components/OrgPicker';
@@ -26,6 +25,8 @@ import { useAuth } from '../context/Authcontext';
 import { creatableRoles } from '../lib/createAccount';
 import { useOrganization } from '../lib/organizations';
 import { db } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
+import { hasEventEnded } from '../lib/results';
 
 const STAFF_ROLES = ['sysadmin', 'admin', 'orgadmin', 'head'];
 
@@ -51,19 +52,19 @@ function RoleDialog({ target, me, sysAdminCount, onClose }) {
   const save = async () => {
     const current = normalizeRole(target.role);
     if (current === ROLES.SYSADMIN && role !== ROLES.SYSADMIN && sysAdminCount <= 1) {
-      Alert.alert('Not allowed', 'There must always be at least one System Admin.');
+      appAlert('Not allowed', 'There must always be at least one System Admin.');
       return;
     }
     if (needsOrg && !org.orgId) {
-      Alert.alert('Organisation required', `A ${ROLE_META[role].label} must belong to an organisation.`);
+      appAlert('Organisation required', `A ${ROLE_META[role].label} must belong to an organisation.`);
       return;
     }
     if (role === ROLES.HEAD && !department) {
-      Alert.alert('Department required', 'A Department Head must belong to a department.');
+      appAlert('Department required', 'A Department Head must belong to a department.');
       return;
     }
     if (org.orgId && department && !departments.includes(department)) {
-      Alert.alert('Department', 'Choose a department of the selected organisation.');
+      appAlert('Department', 'Choose a department of the selected organisation.');
       return;
     }
     // A System Admin is platform-wide; keep them outside any organisation.
@@ -73,11 +74,11 @@ function RoleDialog({ target, me, sysAdminCount, onClose }) {
     setSaving(true);
     try {
       await updateDoc(doc(db, 'users', target.id), { role, department: dept, orgId, orgName });
-      Alert.alert('Updated', `${target.fullName || 'User'} is now ${ROLE_META[role].label}${orgName ? ` at ${orgName}` : ''}${dept ? ` (${dept})` : ''}.`);
+      appAlert('Updated', `${target.fullName || 'User'} is now ${ROLE_META[role].label}${orgName ? ` at ${orgName}` : ''}${dept ? ` (${dept})` : ''}.`);
       onClose(true);
     } catch (e) {
       console.error('Change role error:', e);
-      Alert.alert('Error', 'Could not update this user. ' + e.message);
+      appAlert('Error', 'Could not update this user. ' + e.message);
     } finally {
       setSaving(false);
     }
@@ -146,11 +147,18 @@ function RoleDialog({ target, me, sysAdminCount, onClose }) {
   );
 }
 
-// ---------------- Approve sheet (choose the audience) ----------------
+// ---------------- Approve sheet (audience + featured) ----------------
+// Organisation events: the Org Admin picks the audience. Platform events (no organisation)
+// are always for everyone. Either way the approver can feature the event: it is ON by
+// default when the event is open to everyone, and can be changed later in Manage Events.
 function ApproveSheet({ event, me, onClose }) {
-  const [visibility, setVisibility] = useState(null); // the Org Admin must choose explicitly
+  const platform = !event.orgId;
+  const [visibility, setVisibility] = useState(platform ? 'public' : null); // Org Admins choose explicitly
+  const [featureChoice, setFeatureChoice] = useState(null); // null = automatic (follows the audience)
   const [saving, setSaving] = useState(false);
+  const [ended] = useState(() => hasEventEnded(event));
   const orgName = event.orgName || 'this organisation';
+  const featured = !ended && (featureChoice ?? visibility === 'public');
 
   const approve = async () => {
     if (!visibility) return;
@@ -159,17 +167,25 @@ function ApproveSheet({ event, me, onClose }) {
       await updateDoc(doc(db, 'events', event.id), {
         status: 'approved',
         visibility,
+        isFeatured: featured,
         reviewedBy: me.uid,
         reviewedByName: me.fullName || '',
       });
       onClose();
-      Alert.alert('Approved', `"${event.title}" is live for ${visibility === 'org' ? `${orgName} members only` : 'everyone'}.`);
+      const who = visibility === 'org' ? `${orgName} members only` : 'everyone';
+      appAlert('Approved', `"${event.title}" is live for ${who}${featured ? ' and featured on the dashboard' : ''}.`);
     } catch (e) {
       console.error('Approve error:', e);
-      Alert.alert('Error', 'Could not approve the event. ' + e.message);
+      appAlert('Error', 'Could not approve the event. ' + e.message);
       setSaving(false);
     }
   };
+
+  const featureHint = ended
+    ? 'This event has already ended, so it can\'t be featured.'
+    : featureChoice === null
+      ? (visibility === 'public' ? 'On by default for events open to everyone. Hidden automatically when the event ends.' : visibility === 'org' ? `Featured events are shown to ${orgName} members until the event ends.` : 'Choose the audience first — events for everyone are featured by default.')
+      : 'Shown in the Featured carousel until the event ends. You can change this later in Manage Events.';
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={onClose}>
@@ -178,24 +194,45 @@ function ApproveSheet({ event, me, onClose }) {
         <View style={styles.sheetHandle} />
         <Text style={styles.sheetTitle}>Approve event</Text>
         <Text style={styles.sheetSub} numberOfLines={2}>{event.title} · by {event.organizerName}</Text>
-        <Text style={styles.fieldLabel}>Who can see and join this event?</Text>
-        <Text style={[styles.userMeta, { marginBottom: 10, marginTop: -2 }]}>You can change this later from Manage Events.</Text>
-        {['org', 'public'].map((key) => {
-          const v = VISIBILITY[key];
-          const active = visibility === key;
-          return (
-            <TouchableOpacity key={key} style={[styles.roleOption, active && styles.roleOptionActive]} onPress={() => setVisibility(key)} activeOpacity={0.8}>
-              <View style={[styles.roleIcon, { backgroundColor: active ? Brand.primary : Brand.primarySoft }]}>
-                <Ionicons name={v.icon} size={18} color={active ? '#fff' : Brand.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.roleName}>{key === 'org' ? `Only ${orgName}` : 'All users'}</Text>
-                <Text style={styles.roleDesc}>{key === 'org' ? `Only ${orgName} users and Heads can see and join` : 'Users of every organisation and external users can see and join'}</Text>
-              </View>
-              <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? Brand.primary : Brand.placeholder} />
-            </TouchableOpacity>
-          );
-        })}
+        {platform ? (
+          <View style={[styles.roleOption, styles.roleOptionActive]}>
+            <View style={[styles.roleIcon, { backgroundColor: Brand.primary }]}>
+              <Ionicons name="globe-outline" size={18} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.roleName}>All users</Text>
+              <Text style={styles.roleDesc}>Platform events are open to every organisation and external users</Text>
+            </View>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.fieldLabel}>Who can see and join this event?</Text>
+            <Text style={[styles.userMeta, { marginBottom: 10, marginTop: -2 }]}>You can change this later from Manage Events.</Text>
+            {['org', 'public'].map((key) => {
+              const v = VISIBILITY[key];
+              const active = visibility === key;
+              return (
+                <TouchableOpacity key={key} style={[styles.roleOption, active && styles.roleOptionActive]} onPress={() => setVisibility(key)} activeOpacity={0.8}>
+                  <View style={[styles.roleIcon, { backgroundColor: active ? Brand.primary : Brand.primarySoft }]}>
+                    <Ionicons name={v.icon} size={18} color={active ? '#fff' : Brand.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.roleName}>{key === 'org' ? `Only ${orgName}` : 'All users'}</Text>
+                    <Text style={styles.roleDesc}>{key === 'org' ? `Only ${orgName} users and Heads can see and join` : 'Users of every organisation and external users can see and join'}</Text>
+                  </View>
+                  <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? Brand.primary : Brand.placeholder} />
+                </TouchableOpacity>
+              );
+            })}
+          </>
+        )}
+        <FeatureToggle
+          style={{ marginTop: 6 }}
+          value={featured}
+          onChange={setFeatureChoice}
+          disabled={ended || !visibility}
+          hint={featureHint}
+        />
         <View style={styles.sheetActions}>
           <TouchableOpacity style={[styles.btn, styles.btnGhost]} onPress={onClose} disabled={saving}>
             <Text style={[styles.btnText, { color: Brand.textMuted }]}>Cancel</Text>
@@ -204,7 +241,7 @@ function ApproveSheet({ event, me, onClose }) {
             {saving ? <ActivityIndicator color="#fff" /> : (
               <>
                 <Ionicons name="checkmark" size={16} color="#fff" />
-                <Text style={[styles.btnText, { color: '#fff' }]}>Approve</Text>
+                <Text style={[styles.btnText, { color: '#fff' }]}>{featured ? 'Approve & feature' : 'Approve'}</Text>
               </>
             )}
           </TouchableOpacity>
@@ -252,7 +289,7 @@ function ManageRoles({ me }) {
       const snap = await getDocs(query(collection(db, 'users'), where(field, '==', value)));
       setResults(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (e) {
-      Alert.alert('Error', 'Could not search users. ' + e.message);
+      appAlert('Error', 'Could not search users. ' + e.message);
     } finally {
       setSearching(false);
     }
@@ -270,15 +307,15 @@ function ManageRoles({ me }) {
 
   const openEditor = (u) => {
     if (u.id === me.uid) {
-      Alert.alert('Not allowed', "You can't change your own role. Ask another System Admin.");
+      appAlert('Not allowed', "You can't change your own role. Ask another System Admin.");
       return;
     }
     if (!canEditUserRole(myRole, u.role)) {
-      Alert.alert('Not allowed', 'Only a System Admin can change the role of another admin.');
+      appAlert('Not allowed', 'Only a System Admin can change the role of another admin.');
       return;
     }
     if (!inMyScope(u)) {
-      Alert.alert('Not allowed', `${u.fullName || 'This user'} belongs to another organisation.`);
+      appAlert('Not allowed', `${u.fullName || 'This user'} belongs to another organisation.`);
       return;
     }
     setEditing(u);
@@ -436,31 +473,30 @@ export default function AdminPanelScreen() {
   const actionableCount = pendingEvents.filter((e) => canApproveEvent(user, e)).length;
 
   const handleApproval = (event, newStatus) => {
-    // Organisation events: the Org Admin picks the audience while approving.
-    if (newStatus === 'approved' && event.orgId) {
+    // Approving opens the sheet: audience (organisation events) + featured.
+    if (newStatus === 'approved') {
       setApproving(event);
       return;
     }
-    Alert.alert(
-      newStatus === 'approved' ? 'Approve event?' : 'Reject event?',
+    appAlert(
+      'Reject event?',
       `"${event.title}" by ${event.organizerName}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: newStatus === 'approved' ? 'Approve' : 'Reject',
-          style: newStatus === 'approved' ? 'default' : 'destructive',
+          text: 'Reject',
+          style: 'destructive',
           onPress: async () => {
             try {
               await updateDoc(doc(db, 'events', event.id), {
                 status: newStatus,
+                isFeatured: false,
                 reviewedBy: user.uid,
                 reviewedByName: user.fullName || '',
-                // platform events (no organisation) are always public
-                ...(newStatus === 'approved' && !event.orgId ? { visibility: 'public' } : {}),
               });
             } catch (error) {
               console.error('Error updating event status: ', error);
-              Alert.alert('Error', 'Could not update the event.');
+              appAlert('Error', 'Could not update the event.');
             }
           },
         },

@@ -2,11 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, where } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
 
 const MyTeamsScreen = () => {
     const { user } = useAuth();
@@ -16,7 +17,7 @@ const MyTeamsScreen = () => {
     const [expandedId, setExpandedId] = useState(null);
 
     const confirmDelete = (team) => {
-        Alert.alert('Delete team?', `"${team.teamName}" will be removed. Events it is already registered for are not affected.`, [
+        appAlert('Delete team?', `"${team.teamName}" will be removed. Events it is already registered for are not affected.`, [
             { text: 'Cancel', style: 'cancel' },
             {
                 text: 'Delete', style: 'destructive', onPress: async () => {
@@ -24,7 +25,7 @@ const MyTeamsScreen = () => {
                         await deleteDoc(doc(db, 'teams', team.id));
                     } catch (error) {
                         console.error('Error deleting team: ', error);
-                        Alert.alert('Error', 'Could not delete the team. Please try again.');
+                        appAlert('Error', 'Could not delete the team. Please try again.');
                     }
                 },
             },

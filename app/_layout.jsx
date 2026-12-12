@@ -8,7 +8,9 @@ import { View } from 'react-native';
 import 'react-native-reanimated';
 
 import AnimatedSplash from '../components/AnimatedSplash';
+import DialogHost from '../components/DialogHost';
 import NotificationsManager from '../components/NotificationsManager';
+import RealtimeConnection from '../components/RealtimeConnection';
 import { Brand, HeaderOptions } from '../constants/brand';
 import { AuthProvider, useAuth } from '../context/Authcontext';
 import { auth } from '../firebaseConfig';
@@ -102,6 +104,8 @@ function RootNavigator() {
           <Stack.Screen name="joinOrganization" options={{ ...modalScreen, title: 'Join Organisation' }} />
           <Stack.Screen name="organizations" options={{ ...modalScreen, title: 'Organisations' }} />
           <Stack.Screen name="announcements" options={{ ...modalScreen, title: 'Announcements' }} />
+          <Stack.Screen name="certificateDesigns" options={{ ...modalScreen, title: 'Certificate Designs' }} />
+          <Stack.Screen name="certificateDesigner" options={{ ...HeaderOptions, title: 'Certificate Design', headerTitleAlign: 'center' }} />
           <Stack.Screen name="organization/[id]" options={{ ...HeaderOptions, title: 'Organisation' }} />
           <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />
           <Stack.Screen name="+not-found" />
@@ -110,6 +114,8 @@ function RootNavigator() {
       </ThemeProvider>
       )}
       {!splashDone && <AnimatedSplash ready={ready} onFinish={finishSplash} />}
+      <DialogHost />
+      <RealtimeConnection />
       <StatusBar style={splashDone ? statusBarStyleFor(segments) : 'light'} animated />
     </View>
   );

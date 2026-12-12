@@ -3,7 +3,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthInput from '../components/auth/AuthInput';
 import ChipSelect from '../components/ChipSelect';
@@ -14,6 +14,7 @@ import { useAuth } from '../context/Authcontext';
 import { createStaffAccount, creatableRoles, loginEmailFor } from '../lib/createAccount';
 import { useOrganization } from '../lib/organizations';
 import { normalizeIndianMobile } from '../utils/phone';
+import { appAlert } from '../lib/dialog';
 
 export default function CreateAccountScreen() {
   const { user } = useAuth();
@@ -93,8 +94,8 @@ export default function CreateAccountScreen() {
       if (e.code === 'auth/email-already-in-use') setErrors({ instituteId: 'An account with this Institute ID / email already exists' });
       else if (e.code === 'app/phone-in-use') setErrors({ phoneNumber: e.message });
       else if (e.code === 'auth/weak-password') setErrors({ password: 'Password is too weak' });
-      else if (e.code === 'auth/network-request-failed') Alert.alert('No connection', 'Check your internet and try again.');
-      else Alert.alert('Could not create account', e.message);
+      else if (e.code === 'auth/network-request-failed') appAlert('No connection', 'Check your internet and try again.');
+      else appAlert('Could not create account', e.message);
     } finally {
       setSaving(false);
     }

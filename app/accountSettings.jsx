@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import ChipSelect from '../components/ChipSelect';
 import RoleBadge from '../components/RoleBadge';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -12,6 +12,7 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { doc, updateDoc } from "firebase/firestore";
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { appAlert } from '../lib/dialog';
 const AccountSettingsScreen = () => {
     const { user, loading: userLoading, refreshUserData } = useAuth();
     const router = useRouter();
@@ -29,11 +30,11 @@ const AccountSettingsScreen = () => {
 
     const handleUpdateProfile = async () => {
         if (!fullName.trim()) {
-            Alert.alert("Error", "Name cannot be empty.");
+            appAlert("Error", "Name cannot be empty.");
             return;
         }
         if (canEditDepartment && org.orgId && !departments.includes(department)) {
-            Alert.alert("Choose a department", `Pick your department in ${org.orgName}.`);
+            appAlert("Choose a department", `Pick your department in ${org.orgName}.`);
             return;
         }
         if (!user) return;
@@ -54,11 +55,11 @@ const AccountSettingsScreen = () => {
             // Refresh the user data in the context after updating
             await refreshUserData();
 
-            Alert.alert("Success", "Your profile has been updated.");
+            appAlert("Success", "Your profile has been updated.");
             router.back();
         } catch (error) {
             console.error("Error updating profile: ", error);
-            Alert.alert("Update Failed", "Could not update your profile. Please try again.");
+            appAlert("Update Failed", "Could not update your profile. Please try again.");
         } finally {
             setLoading(false);
         }

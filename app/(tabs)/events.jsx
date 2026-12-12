@@ -141,12 +141,6 @@ export default function EventsScreen() {
             <Text style={[styles.orgBadgeText, myOrg && item.orgId === myOrg && { color: Brand.primary }]} numberOfLines={1}>
               {item.orgName || 'Open event'}{myOrg && item.orgId === myOrg ? ' · Your organisation' : ''}
             </Text>
-            {visibilityOf(item) === 'org' ? (
-              <>
-                <Ionicons name="lock-closed" size={11} color={Brand.warning} style={{ marginLeft: 6 }} />
-                <Text style={[styles.orgBadgeText, { color: Brand.warning, marginLeft: 3 }]}>Members only</Text>
-              </>
-            ) : null}
           </View>
           <View style={styles.metaRow}>
             {dateLabel ? (

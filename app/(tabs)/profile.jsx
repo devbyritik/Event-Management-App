@@ -4,14 +4,16 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import RoleBadge from '../../components/RoleBadge';
 import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { canApproveEvents, canCreateEvents, canReviewRequests, isOrgAdmin, isSysAdmin } from '../../constants/roles';
+import { canManageDesigns } from '../../lib/certificateTemplates';
 import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
 import { getMyRank } from '../../lib/leaderboard';
+import { appAlert } from '../../lib/dialog';
 
 // Colored rounded-square icon used in the profile menu rows.
 const MenuIcon = ({ name, color = Brand.primary, bg = Brand.primarySoft }) => (
@@ -56,7 +58,7 @@ const ProfileScreen = () => {
   }, [uid]));
 
   const handleLogout = () => {
-    Alert.alert('Log out?', 'You will need to sign in again.', [
+    appAlert('Log out?', 'You will need to sign in again.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: async () => {
         try {
@@ -64,7 +66,7 @@ const ProfileScreen = () => {
           router.replace('/(auth)/login');
         } catch (error) {
           console.error('Logout Error:', error);
-          Alert.alert('Logout Failed', 'An error occurred while logging out. Please try again.');
+          appAlert('Logout Failed', 'An error occurred while logging out. Please try again.');
         }
       } },
     ]);
@@ -73,7 +75,7 @@ const ProfileScreen = () => {
   const handleHelpPress = async () => {
     const url = 'mailto:support@heckfest.app?subject=HeckFest App Support Request';
     if (await Linking.canOpenURL(url)) await Linking.openURL(url);
-    else Alert.alert('Cannot Open Email', 'Please send an email to support@heckfest.app for assistance.');
+    else appAlert('Cannot Open Email', 'Please send an email to support@heckfest.app for assistance.');
   };
 
   if (loading) {
@@ -174,6 +176,9 @@ const ProfileScreen = () => {
           )}
           {staff && (
             <MenuItem icon="construct-outline" label="Manage Events" sub="Publish results & certificates" onPress={() => router.push('/manageEvents')} />
+          )}
+          {canManageDesigns(user) && (
+            <MenuItem icon="color-palette-outline" color={Brand.violet} bg={Brand.violetSoft} label="Certificate Designs" sub="Upload & reuse PNG / JPG certificates" onPress={() => router.push('/certificateDesigns')} />
           )}
           {canApproveEvents(user.role) && (
             <MenuItem icon="shield-checkmark-outline" color={Brand.error} bg={Brand.errorBg} label="Admin Panel" sub="Approvals, users & roles" onPress={() => router.push('/admin')} />

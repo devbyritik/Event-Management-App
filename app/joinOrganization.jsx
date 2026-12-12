@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { doc, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import OrgPicker from '../components/OrgPicker';
@@ -15,6 +15,7 @@ import { normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { useOrganization, useOrganizations } from '../lib/organizations';
+import { appAlert } from '../lib/dialog';
 
 const PERKS = [
   { icon: 'paper-plane-outline', text: 'Request events from your Department Head' },
@@ -84,12 +85,12 @@ export default function JoinOrganizationScreen() {
         department,
       });
       await refreshUserData?.();
-      Alert.alert('Welcome!', `You are now a member of ${orgDoc?.name || org.orgName} (${department}).`, [
+      appAlert('Welcome!', `You are now a member of ${orgDoc?.name || org.orgName} (${department}).`, [
         { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (e) {
       console.error('Join organisation error:', e);
-      Alert.alert('Error', 'Could not join the organisation. ' + e.message);
+      appAlert('Error', 'Could not join the organisation. ' + e.message);
     } finally {
       setSaving(false);
     }

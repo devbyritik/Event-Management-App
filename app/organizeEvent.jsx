@@ -6,8 +6,8 @@
 //  - External user      → can't request events; asked to join their organisation first.
 //  - Head               → event waits for THEIR Organisation Admin's approval; the Org Admin
 //                         decides the audience (members only / everyone) while approving.
-//  - Org Admin          → own-organisation event, live immediately; picks the audience in a
-//                         confirmation dialog when publishing (not in the form).
+//  - Org Admin          → own-organisation event, live immediately; picks the audience and
+//                         "featured" in the form (featured is on by default for events open to everyone).
 //  - System Admin       → platform event (no organisation), live immediately, always public.
 //  - Opened with ?requestId=… by a reviewer → form is pre-filled from that
 //    request, and submitting creates the event and marks the request accepted.
@@ -17,18 +17,18 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
+import FeatureToggle from '../components/FeatureToggle';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { CATEGORIES } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
 import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
 
 const at = (daysFromNow, hour) => {
   const d = new Date();
@@ -109,6 +109,10 @@ const OrganizeEventScreen = () => {
   const [resources, setResources] = useState('');
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  // Publishing their own event (Org Admin / System Admin) = approving it, so they choose the
+  // audience and whether it is featured here. Events for everyone are featured by default.
+  const [audience, setAudience] = useState(null);
+  const [featureChoice, setFeatureChoice] = useState(null); // null = automatic
   const [sourceRequest, setSourceRequest] = useState(null);
   const [loadingRequest, setLoadingRequest] = useState(!!requestId && isStaff);
 
@@ -135,7 +139,7 @@ const OrganizeEventScreen = () => {
         }
       } catch (e) {
         console.error('Load request error:', e);
-        Alert.alert('Error', 'Could not load the event request.');
+        appAlert('Error', 'Could not load the event request.');
       } finally {
         setLoadingRequest(false);
       }
@@ -169,6 +173,7 @@ const OrganizeEventScreen = () => {
     }
     if (startDate.getTime() < new Date().getTime()) next.startDate = 'Start time must be in the future';
     if (endDate.getTime() <= startDate.getTime()) next.endDate = 'End time must be after the start time';
+    if (!isRequestMode && autoApprove && myOrgId && !audience) next.audience = 'Choose who can see this event';
     if (isRequestMode && motivation.trim().length < 20) next.motivation = 'Tell the reviewers why this event matters (at least 20 characters)';
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -189,7 +194,7 @@ const OrganizeEventScreen = () => {
 
   const submitRequest = async () => {
     if (myOrgId && !user.department) {
-      Alert.alert(
+      appAlert(
         'Department needed',
         'Requests are sent to your Department Head. Please set your department in Account Settings first.',
         [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => router.push('/accountSettings') }]
@@ -209,7 +214,7 @@ const OrganizeEventScreen = () => {
       status: 'pending',
       createdAt: serverTimestamp(),
     });
-    Alert.alert('Request sent', myOrgId
+    appAlert('Request sent', myOrgId
       ? `Your request was sent to the Head of ${user.department} at ${myOrgName}. You can track it in Event Requests.`
       : 'Your request was sent to the platform admins. You can track it in Event Requests.');
     router.back();
@@ -217,7 +222,7 @@ const OrganizeEventScreen = () => {
 
   // visibility: decided by the Org Admin when publishing their own event; Heads' events
   // stay 'org' until the Org Admin chooses while approving; platform events are public.
-  const submitEvent = async (visibility = myOrgId ? 'org' : 'public') => {
+  const submitEvent = async (visibility = myOrgId ? 'org' : 'public', featured = false) => {
     // Poster upload is optional: if Storage fails (e.g. billing disabled),
     // the event is still created and shows a placeholder instead.
     let imageUrl = null;
@@ -226,7 +231,9 @@ const OrganizeEventScreen = () => {
       try {
         const blob = await (await fetch(image)).blob();
         const storageRef = ref(storage, `events/${new Date().getTime()}-${user.uid}`);
-        await uploadBytes(storageRef, blob);
+        // Content type is required by storage.rules (images only).
+        const type = /^image\/(jpeg|png|webp)$/.test(blob.type || '') ? blob.type : 'image/jpeg';
+        await uploadBytes(storageRef, blob, { contentType: type });
         imageUrl = await getDownloadURL(storageRef);
       } catch (e) {
         console.warn('Poster upload failed:', e);
@@ -245,7 +252,7 @@ const OrganizeEventScreen = () => {
       orgName: myOrgName,
       visibility: myOrgId ? visibility : 'public',
       status: autoApprove ? 'approved' : 'pending',
-      isFeatured: false,
+      isFeatured: autoApprove && featured,
       resultsPublished: false,
       requestId: sourceRequest?.id || null,
       requestedBy: sourceRequest?.requesterId || null,
@@ -265,42 +272,34 @@ const OrganizeEventScreen = () => {
 
     const msg = autoApprove
       ? (myOrgId && visibility === 'org' ? `Your event is live for ${myOrgName} members.` : 'Your event is live in Discover for everyone.')
+        + (featured ? ' It is featured on the dashboard until it ends.' : '')
       : `Your event was sent to the Organisation Admin of ${myOrgName || 'your organisation'} for approval.`;
-    Alert.alert('Event created', posterFailed ? `${msg}\n\nThe poster could not be uploaded, so a placeholder will be shown.` : msg);
+    appAlert('Event created', posterFailed ? `${msg}\n\nThe poster could not be uploaded, so a placeholder will be shown.` : msg);
     router.back();
   };
 
   const handleSubmit = async () => {
     if (!user) return;
     if (!validate()) {
-      Alert.alert('Check the form', 'Some fields need your attention.');
-      return;
-    }
-    // An Org Admin publishing their own event approves it right away — so this is
-    // where they choose the audience, exactly like when approving a Head's event.
-    if (!isRequestMode && autoApprove && myOrgId) {
-      Alert.alert(
-        'Who can see this event?',
-        `Approve "${title.trim()}" for members of ${myOrgName} only, or for every user on the platform?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: `Only ${myOrgName}`, onPress: () => runSubmit('org') },
-          { text: 'Everyone', onPress: () => runSubmit('public') },
-        ]
-      );
+      appAlert('Check the form', 'Some fields need your attention.');
       return;
     }
     runSubmit();
   };
 
-  const runSubmit = async (visibility) => {
+  // Audience + featured for an event that is published (approved) right away.
+  const publishVisibility = myOrgId ? (audience || 'org') : 'public';
+  const publishFeatured = featureChoice ?? (publishVisibility === 'public' && (!myOrgId || !!audience));
+
+  const runSubmit = async () => {
     setSubmitting(true);
     try {
       if (isRequestMode) await submitRequest();
-      else await submitEvent(visibility);
+      else if (autoApprove) await submitEvent(publishVisibility, publishFeatured);
+      else await submitEvent();
     } catch (error) {
       console.error('Submit error:', error);
-      Alert.alert('Error', 'Could not submit. Please try again.\n\n' + (error.message || ''));
+      appAlert('Error', 'Could not submit. Please try again.\n\n' + (error.message || ''));
     } finally {
       setSubmitting(false);
     }
@@ -331,7 +330,7 @@ const OrganizeEventScreen = () => {
   const banner = isRequestMode
     ? { icon: 'paper-plane-outline', color: Brand.info, bg: Brand.infoSoft, text: user?.department ? `Your request will be sent to the Head of ${user.department} at ${myOrgName}.` : 'Set your department in Account Settings so your request reaches the right Head.' }
     : autoApprove
-      ? { icon: 'flash-outline', color: Brand.success, bg: Brand.successSoft, text: myOrgId ? `As the Organisation Admin, you choose who can see this event when you publish it.` : 'As a System Admin, your platform event goes live immediately for everyone.' }
+      ? { icon: 'flash-outline', color: Brand.success, bg: Brand.successSoft, text: myOrgId ? `As the Organisation Admin, your event goes live immediately — choose its audience and whether to feature it below.` : 'As a System Admin, your platform event goes live immediately for everyone — you can feature it below.' }
       : myOrgId
         ? { icon: 'time-outline', color: Brand.warning, bg: Brand.warningSoft, text: `The Organisation Admin of ${myOrgName} will approve this event and decide whether it is for ${myOrgName} members only or for everyone.` }
         : { icon: 'time-outline', color: Brand.warning, bg: Brand.warningSoft, text: 'You are not linked to an organisation, so a System Admin will review this event.' };
@@ -493,6 +492,45 @@ const OrganizeEventScreen = () => {
               </Text>
             </View>
           </View>
+
+          {!isRequestMode && autoApprove && (
+            <>
+              <Text style={styles.sectionLabel}>4 · AUDIENCE & PROMOTION</Text>
+              <View style={styles.card}>
+                {myOrgId ? (
+                  <>
+                    <Text style={styles.label}>Who can see and join?</Text>
+                    <ChipSelect
+                      value={audience}
+                      onChange={(v) => { setAudience(v); clear('audience'); }}
+                      options={[
+                        { value: 'org', label: `Only ${myOrgName}`, icon: 'lock-closed-outline' },
+                        { value: 'public', label: 'Everyone', icon: 'globe-outline' },
+                      ]}
+                    />
+                    {errors.audience ? <Text style={styles.error}>{errors.audience}</Text> : (
+                      <Text style={styles.hint}>
+                        {audience === 'org' ? `Only ${myOrgName} members and Heads can see it.` : audience === 'public' ? 'Users of every organisation and external users can see it.' : 'Choose members only or everyone.'}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <Text style={styles.hint}>Platform events are open to every user.</Text>
+                )}
+                <FeatureToggle
+                  style={{ marginTop: 12 }}
+                  value={publishFeatured}
+                  onChange={setFeatureChoice}
+                  disabled={!!myOrgId && !audience}
+                  hint={featureChoice === null
+                    ? (publishVisibility === 'public' && (!myOrgId || audience)
+                      ? 'On by default for events open to everyone. Hidden automatically when the event ends.'
+                      : myOrgId && !audience ? 'Choose the audience first — events for everyone are featured by default.' : `Featured events are shown to ${myOrgName} members until the event ends.`)
+                    : 'Shown in the Featured carousel until the event ends. You can change this later in Manage Events.'}
+                />
+              </View>
+            </>
+          )}
 
           {isRequestMode && (
             <>

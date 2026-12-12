@@ -2,12 +2,14 @@
 //  Head:         events they created.
 //  Org Admin:    every event of their organisation; can feature / un-feature them.
 //  System Admin: every event on the platform; can feature / un-feature any of them.
+// Featuring is possible only while an event is upcoming or live. Featured events leave the
+// dashboard carousel automatically when they end (and the flag is cleared here as well).
 // Ended events show "Publish Results" to award certificates and points.
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -18,6 +20,7 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import useNow from '../hooks/useNow';
 import { hasEventEnded } from '../lib/results';
+import { appAlert } from '../lib/dialog';
 
 const STATUS = {
   pending: { label: 'PENDING', color: Brand.warning, bg: Brand.warningSoft },
@@ -43,6 +46,7 @@ export default function ManageEventsScreen() {
   const canFeature = (e) => sys || canApproveEvent(user, e);
   const noOrg = orgAdmin && !myOrg;
   const backfilled = useRef(new Set());
+  const unfeatured = useRef(new Set());
   const allowed = canCreateEvents(user?.role);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +75,14 @@ export default function ManageEventsScreen() {
             backfilled.current.add(e.id);
             updateDoc(doc(db, 'events', e.id), { visibility: 'public' }).catch((err) => console.warn('Visibility backfill failed:', e.id, err.message));
           });
+        // Ended events stop being featured (the carousel already hides them; this keeps the data tidy).
+        const t = Date.now();
+        rows
+          .filter((e) => e.isFeatured && hasEventEnded(e, t) && (sys || canApproveEvent(user, e)) && !unfeatured.current.has(e.id))
+          .forEach((e) => {
+            unfeatured.current.add(e.id);
+            updateDoc(doc(db, 'events', e.id), { isFeatured: false }).catch((err) => console.warn('Auto un-feature failed:', e.id, err.message));
+          });
       }
     }, (e) => { console.error('Manage events error:', e); setLoading(false); });
     return () => unsub();
@@ -82,33 +94,49 @@ export default function ManageEventsScreen() {
     results: events.filter(needsResults),
     pending: events.filter((e) => e.status === 'pending'),
     active: events.filter((e) => e.status === 'approved' && !hasEventEnded(e, now)),
+    featured: events.filter((e) => e.status === 'approved' && e.isFeatured && !hasEventEnded(e, now)),
     completed: events.filter((e) => e.resultsPublished),
     all: events,
   }), [events, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleVisibility = (e) => {
     const next = visibilityOf(e) === 'org' ? 'public' : 'org';
-    Alert.alert(
+    // Events open to everyone are featured by default (while they haven't ended).
+    const autoFeature = next === 'public' && !e.isFeatured && !hasEventEnded(e, Date.now());
+    appAlert(
       next === 'org' ? 'Members only?' : 'Open to everyone?',
       next === 'org'
         ? `Only members of ${e.orgName} will see "${e.title}". People from other organisations who already registered stay registered.`
-        : `Every user on the platform will be able to see and join "${e.title}".`,
+        : `Every user on the platform will be able to see and join "${e.title}".${autoFeature ? ' It will also be featured on the dashboard — you can turn that off anytime.' : ''}`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Change', onPress: async () => {
-          try { await updateDoc(doc(db, 'events', e.id), { visibility: next }); }
-          catch (err) { Alert.alert('Error', 'Could not change the audience. ' + err.message); }
+          try { await updateDoc(doc(db, 'events', e.id), { visibility: next, ...(autoFeature ? { isFeatured: true } : {}) }); }
+          catch (err) { appAlert('Error', 'Could not change the audience. ' + err.message); }
         } },
       ]
     );
   };
 
-  const toggleFeatured = async (e) => {
-    try {
-      await updateDoc(doc(db, 'events', e.id), { isFeatured: !e.isFeatured });
-    } catch (err) {
-      Alert.alert('Error', 'Could not update the event. ' + err.message);
+  const toggleFeatured = (e) => {
+    const next = !e.isFeatured;
+    if (next && hasEventEnded(e, Date.now())) {
+      appAlert('Event has ended', 'Only upcoming and live events can be featured.');
+      return;
     }
+    appAlert(
+      next ? 'Feature this event?' : 'Remove from featured?',
+      next
+        ? `"${e.title}" will appear in the Featured carousel on the dashboard of everyone who can see it, until the event ends.`
+        : `"${e.title}" will no longer appear in the Featured carousel.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: next ? 'Feature' : 'Remove', style: next ? 'default' : 'destructive', onPress: async () => {
+          try { await updateDoc(doc(db, 'events', e.id), { isFeatured: next }); }
+          catch (err) { appAlert('Error', 'Could not update the event. ' + err.message); }
+        } },
+      ]
+    );
   };
 
   if (!allowed) {
@@ -136,10 +164,11 @@ export default function ManageEventsScreen() {
           {item.resultsPublished && (
             <View style={[styles.pill, { backgroundColor: Brand.primarySoft }]}><Text style={[styles.pillText, { color: Brand.primary }]}>RESULTS OUT</Text></View>
           )}
-          {canFeature(item) && item.status === 'approved' && (
-            <TouchableOpacity style={styles.starBtn} onPress={() => toggleFeatured(item)} hitSlop={8}>
-              <Ionicons name={item.isFeatured ? 'star' : 'star-outline'} size={20} color={item.isFeatured ? Brand.accent : Brand.placeholder} />
-            </TouchableOpacity>
+          {item.isFeatured && item.status === 'approved' && phase !== 'ended' && (
+            <View style={[styles.pill, { backgroundColor: Brand.accentSoft, flexDirection: 'row', alignItems: 'center', gap: 3 }]}>
+              <Ionicons name="star" size={10} color={Brand.accentText} />
+              <Text style={[styles.pillText, { color: Brand.accentText }]}>FEATURED</Text>
+            </View>
           )}
         </View>
         <TouchableOpacity onPress={() => router.push(`/event/${item.id}`)} activeOpacity={0.8}>
@@ -153,11 +182,25 @@ export default function ManageEventsScreen() {
           ) : null}
           {isApprover ? <Text style={styles.meta}>By {item.organizerName}{item.department ? ` · ${item.department}` : ''}{sys ? ` · ${item.orgName || 'Platform'}` : ''}</Text> : null}
         </TouchableOpacity>
-        {item.orgId && canApproveEvent(user, item) && item.status === 'approved' && (
-          <TouchableOpacity style={styles.audienceBtn} onPress={() => toggleVisibility(item)} activeOpacity={0.85}>
-            <Ionicons name={visibilityOf(item) === 'org' ? 'globe-outline' : 'lock-closed-outline'} size={15} color={Brand.primary} />
-            <Text style={styles.audienceBtnText}>{visibilityOf(item) === 'org' ? 'Open to everyone' : 'Make members only'}</Text>
-          </TouchableOpacity>
+        {item.status === 'approved' && ((item.orgId && canApproveEvent(user, item)) || (canFeature(item) && phase !== 'ended')) && (
+          <View style={styles.actionRow}>
+            {item.orgId && canApproveEvent(user, item) && (
+              <TouchableOpacity style={styles.audienceBtn} onPress={() => toggleVisibility(item)} activeOpacity={0.85}>
+                <Ionicons name={visibilityOf(item) === 'org' ? 'globe-outline' : 'lock-closed-outline'} size={15} color={Brand.primary} />
+                <Text style={styles.audienceBtnText}>{visibilityOf(item) === 'org' ? 'Open to everyone' : 'Make members only'}</Text>
+              </TouchableOpacity>
+            )}
+            {canFeature(item) && phase !== 'ended' && (
+              <TouchableOpacity
+                style={[styles.audienceBtn, styles.featureBtn, item.isFeatured && styles.featureBtnOn]}
+                onPress={() => toggleFeatured(item)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name={item.isFeatured ? 'star' : 'star-outline'} size={15} color={item.isFeatured ? '#fff' : Brand.accentText} />
+                <Text style={[styles.audienceBtnText, { color: item.isFeatured ? '#fff' : Brand.accentText }]}>{item.isFeatured ? 'Featured' : 'Feature'}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         )}
         {needsResults(item) && (
           <TouchableOpacity style={styles.resultsBtn} onPress={() => router.push(`/results/${item.id}`)} activeOpacity={0.85}>
@@ -181,6 +224,7 @@ export default function ManageEventsScreen() {
           options={[
             { value: 'results', label: `Needs results (${lists.results.length})` },
             { value: 'active', label: `Active (${lists.active.length})` },
+            ...(isApprover ? [{ value: 'featured', label: `Featured (${lists.featured.length})` }] : []),
             { value: 'pending', label: `Pending (${lists.pending.length})` },
             { value: 'completed', label: `Completed (${lists.completed.length})` },
             { value: 'all', label: `All (${lists.all.length})` },
@@ -212,13 +256,15 @@ const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
   header: { backgroundColor: Brand.surface, padding: 16, paddingTop: 12, borderBottomWidth: 1, borderBottomColor: Brand.border },
   headerSub: { fontSize: 13.5, color: Brand.textSubtle },
-  audienceBtn: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 10, backgroundColor: Brand.primarySoft, paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill },
+  audienceBtn: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, backgroundColor: Brand.primarySoft, paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill },
   audienceBtnText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
   card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
   pillRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill },
   pillText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 },
-  starBtn: { marginLeft: 'auto' },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  featureBtn: { backgroundColor: Brand.accentSoft, borderWidth: 1, borderColor: Brand.accent + '55' },
+  featureBtnOn: { backgroundColor: Brand.accent, borderColor: Brand.accent },
   title: { fontSize: 17, fontWeight: '800', color: Brand.text },
   meta: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 4 },
   resultsBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 11, borderRadius: Radius.md, marginTop: 14 },

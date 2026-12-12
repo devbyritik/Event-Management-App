@@ -1,7 +1,8 @@
 // Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
 import { getAnalytics } from "firebase/analytics";
-import { getFirestore } from "firebase/firestore";
+import { getFirestore, initializeFirestore } from "firebase/firestore";
+import { Platform } from "react-native";
 import { getAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 // TODO: Add SDKs for Firebase products that you want to use
@@ -32,8 +33,20 @@ if (missing.length) {
 const app = initializeApp(firebaseConfig);
 // const analytics = getAnalytics(app);
 
-// Initialize Cloud Firestore and get a reference to the service
-const db = getFirestore(app);
+// Initialize Cloud Firestore and get a reference to the service.
+// On Android / iOS, React Native's networking can't read a streamed HTTP response while it is
+// still open, so Firestore's default real-time channel delivers changes late (often only after
+// the app restarts). Long-polling mode keeps a request open that the server answers the moment
+// something changes — real push updates for onSnapshot, no timers in the app.
+// (initializeFirestore can only run once; on a fast-refresh reload reuse the instance.)
+let db;
+try {
+  db = Platform.OS === 'web'
+    ? getFirestore(app)
+    : initializeFirestore(app, { experimentalForceLongPolling: true });
+} catch {
+  db = getFirestore(app);
+}
 
 // Initialize Firebase Authentication and get a reference to the service
 const auth = getAuth(app);

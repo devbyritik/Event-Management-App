@@ -9,7 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -17,6 +17,7 @@ import { formatDateTime, toDate } from '../constants/rewards';
 import { canReviewRequests, isHead, isOrgAdmin, isSysAdmin, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
 
 const STATUS = {
   pending: { label: 'PENDING', color: Brand.warning, bg: Brand.warningSoft, icon: 'time-outline' },
@@ -84,11 +85,11 @@ export default function EventRequestsScreen() {
   const visible = filter === 'all' ? requests : requests.filter((r) => r.status === filter);
 
   const cancelRequest = (r) => {
-    Alert.alert('Cancel request?', `"${r.title}" will be withdrawn.`, [
+    appAlert('Cancel request?', `"${r.title}" will be withdrawn.`, [
       { text: 'Keep', style: 'cancel' },
       { text: 'Withdraw', style: 'destructive', onPress: async () => {
         try { await deleteDoc(doc(db, 'eventRequests', r.id)); }
-        catch (e) { Alert.alert('Error', 'Could not cancel the request. ' + e.message); }
+        catch (e) { appAlert('Error', 'Could not cancel the request. ' + e.message); }
       } },
     ]);
   };
@@ -107,7 +108,7 @@ export default function EventRequestsScreen() {
       setRejecting(null);
       setNote('');
     } catch (e) {
-      Alert.alert('Error', 'Could not reject the request. ' + e.message);
+      appAlert('Error', 'Could not reject the request. ' + e.message);
     } finally {
       setBusy(false);
     }

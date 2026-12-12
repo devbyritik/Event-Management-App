@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, DeepGradient, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
@@ -14,6 +14,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { hasEventEnded } from '../../lib/results';
+import { appAlert } from '../../lib/dialog';
 
 // One labelled row (icon + label + value) in the Event Details card.
 const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
@@ -124,11 +125,11 @@ const EventDetailScreen = () => {
         type: team ? 'Team' : 'Individual',
         ...(team ? { teamId: team.id, teamName: team.teamName } : {}),
       });
-      Alert.alert('Registered 🎉', team ? `Team "${team.teamName}" has been registered!` : 'You have registered for this event!');
+      appAlert('Registered 🎉', team ? `Team "${team.teamName}" has been registered!` : 'You have registered for this event!');
       setIsRegistered(true);
     } catch (error) {
       console.error('Registration failed: ', error);
-      Alert.alert('Error', error.code === 'permission-denied'
+      appAlert('Error', error.code === 'permission-denied'
         ? 'You are already registered, or registration for this event is closed.'
         : 'Registration failed. Please try again.');
     } finally {

@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
 import RoleBadge from '../../components/RoleBadge';
@@ -15,6 +15,7 @@ import { ROLE_META, isOrgAdmin, isSysAdmin, normalizeRole } from '../../constant
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import { ORG_TYPES, useOrganization } from '../../lib/organizations';
+import { appAlert } from '../../lib/dialog';
 
 export default function OrganizationScreen() {
   const { id } = useLocalSearchParams();
@@ -50,10 +51,10 @@ export default function OrganizationScreen() {
     setBusy(true);
     try {
       await updateDoc(doc(db, 'organizations', orgId), patch);
-      if (okMsg) Alert.alert('Saved', okMsg);
+      if (okMsg) appAlert('Saved', okMsg);
     } catch (e) {
       console.error('Organisation update error:', e);
-      Alert.alert('Error', 'Could not save. ' + e.message);
+      appAlert('Error', 'Could not save. ' + e.message);
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,7 @@ export default function OrganizationScreen() {
     const d = newDept.trim().replace(/\s+/g, ' ');
     if (!d) return;
     if (departments.some((x) => x.toLowerCase() === d.toLowerCase())) {
-      Alert.alert('Already there', `"${d}" is already a department.`);
+      appAlert('Already there', `"${d}" is already a department.`);
       return;
     }
     setNewDept('');
@@ -72,7 +73,7 @@ export default function OrganizationScreen() {
 
   const removeDept = (d) => {
     const used = (members || []).filter((m) => m.department === d).length;
-    Alert.alert(
+    appAlert(
       `Remove "${d}"?`,
       used ? `${used} member${used === 1 ? '' : 's'} still belong to this department. They keep it until someone changes it.` : 'This department will no longer be selectable.',
       [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => save({ departments: departments.filter((x) => x !== d) }) }]
@@ -81,14 +82,14 @@ export default function OrganizationScreen() {
 
   const removeOrg = () => {
     if ((members || []).length) {
-      Alert.alert('Not empty', 'Move or remove every member of this organisation before deleting it.');
+      appAlert('Not empty', 'Move or remove every member of this organisation before deleting it.');
       return;
     }
-    Alert.alert('Delete organisation?', `"${org.name}" will be removed permanently.`, [
+    appAlert('Delete organisation?', `"${org.name}" will be removed permanently.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: async () => {
-          try { await deleteDoc(doc(db, 'organizations', orgId)); router.back(); } catch (e) { Alert.alert('Error', e.message); }
+          try { await deleteDoc(doc(db, 'organizations', orgId)); router.back(); } catch (e) { appAlert('Error', e.message); }
         },
       },
     ]);

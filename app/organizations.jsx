@@ -6,9 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useMemo, useState } from 'react';
-import {
-  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -17,6 +15,7 @@ import { isSysAdmin } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { ORG_TYPES, useOrganizations } from '../lib/organizations';
+import { appAlert } from '../lib/dialog';
 
 function CreateOrgSheet({ existing, me, onClose }) {
   const [name, setName] = useState('');
@@ -45,7 +44,7 @@ function CreateOrgSheet({ existing, me, onClose }) {
       onClose(ref.id);
     } catch (e) {
       console.error('Create organisation error:', e);
-      Alert.alert('Error', 'Could not create the organisation. ' + e.message);
+      appAlert('Error', 'Could not create the organisation. ' + e.message);
       setSaving(false);
     }
   };

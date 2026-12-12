@@ -5,11 +5,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthInput from '../components/auth/AuthInput';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { auth } from '../firebaseConfig';
+import { appAlert } from '../lib/dialog';
 
 // 0-4 strength score (same idea as sign-up)
 const score = (pw) => {
@@ -57,14 +58,14 @@ export default function ChangePasswordScreen() {
     if (!validate()) return;
     const currentUser = auth.currentUser;
     if (!currentUser?.email) {
-      Alert.alert('Not signed in', 'Please log in again and retry.');
+      appAlert('Not signed in', 'Please log in again and retry.');
       return;
     }
     setSaving(true);
     try {
       await reauthenticateWithCredential(currentUser, EmailAuthProvider.credential(currentUser.email, current));
       await updatePassword(currentUser, next);
-      Alert.alert('Password changed', 'Use your new password the next time you log in.');
+      appAlert('Password changed', 'Use your new password the next time you log in.');
       router.back();
     } catch (error) {
       console.error('Change password error:', error);
@@ -78,16 +79,16 @@ export default function ChangePasswordScreen() {
           setErrors({ next: 'This password is too weak. Try a longer one.' });
           break;
         case 'auth/too-many-requests':
-          Alert.alert('Too many attempts', 'Please wait a few minutes and try again.');
+          appAlert('Too many attempts', 'Please wait a few minutes and try again.');
           break;
         case 'auth/network-request-failed':
-          Alert.alert('No connection', 'Check your internet connection and try again.');
+          appAlert('No connection', 'Check your internet connection and try again.');
           break;
         case 'auth/requires-recent-login':
-          Alert.alert('Please log in again', 'For security, log out and log back in, then change your password.');
+          appAlert('Please log in again', 'For security, log out and log back in, then change your password.');
           break;
         default:
-          Alert.alert('Could not change password', error.message);
+          appAlert('Could not change password', error.message);
       }
     } finally {
       setSaving(false);

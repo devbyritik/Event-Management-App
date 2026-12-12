@@ -3,12 +3,13 @@ import { useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { collection, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { auth, db } from '../firebaseConfig';
 import { normalizeIndianMobile } from '../utils/phone';
+import { appAlert } from '../lib/dialog';
 
 // Firebase Auth error codes -> friendly messages
 const authErrorMessage = (code) => {
@@ -37,22 +38,22 @@ const UpdatePhoneNumberScreen = () => {
     const handleUpdate = async () => {
         const currentUser = auth.currentUser;
         if (!currentUser?.email) {
-            Alert.alert('Error', 'You must be logged in to change your phone number.');
+            appAlert('Error', 'You must be logged in to change your phone number.');
             return;
         }
 
         // 1. Validate the new number
         const phone = normalizeIndianMobile(newPhoneNumber);
         if (!phone) {
-            Alert.alert('Invalid Number', 'Enter a valid 10-digit Indian mobile number (starting with 6, 7, 8 or 9).');
+            appAlert('Invalid Number', 'Enter a valid 10-digit Indian mobile number (starting with 6, 7, 8 or 9).');
             return;
         }
         if (normalizeIndianMobile(user?.phoneNumber) === phone) {
-            Alert.alert('No Change', 'This is already your current phone number.');
+            appAlert('No Change', 'This is already your current phone number.');
             return;
         }
         if (!password) {
-            Alert.alert('Password Required', 'Enter your account password to confirm this change.');
+            appAlert('Password Required', 'Enter your account password to confirm this change.');
             return;
         }
 
@@ -68,7 +69,7 @@ const UpdatePhoneNumberScreen = () => {
             const usersRef = collection(db, 'users');
             const snap = await getDocs(query(usersRef, where('phoneNumber', 'in', [phone, `+91${phone}`])));
             if (snap.docs.some((d) => d.id !== currentUser.uid)) {
-                Alert.alert('Number In Use', 'This phone number is already linked to another account.');
+                appAlert('Number In Use', 'This phone number is already linked to another account.');
                 return;
             }
 
@@ -77,12 +78,12 @@ const UpdatePhoneNumberScreen = () => {
             await updateDoc(doc(db, 'users', currentUser.uid), { phoneNumber: phone });
 
             await refreshUserData();
-            Alert.alert('Success', 'Your phone number has been updated.');
+            appAlert('Success', 'Your phone number has been updated.');
             router.back();
         } catch (error) {
             console.error('Update phone error:', error);
             const friendly = authErrorMessage(error.code);
-            Alert.alert('Update Failed', friendly || error.message);
+            appAlert('Update Failed', friendly || error.message);
         } finally {
             setPassword('');
             setLoading(false);

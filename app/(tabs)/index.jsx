@@ -1,16 +1,19 @@
 // app/(tabs)/index.jsx — Home dashboard.
 //
 // Layout (top → bottom):
-//   header (greeting, organisation, search) → stats card (rank · points · events)
-//   → Up Next → quick actions → live announcements → featured events → my events
+//   header (greeting, search + bell, organisation, rank · points · joined)
+//   → Up Next (only when something is coming up) → featured events → quick actions
+//   → live announcements → my events
+// Everything is live (onSnapshot): featuring an event, new announcements, new points and
+// registrations show up instantly without reopening the app.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AnnouncementCard from '../../components/AnnouncementCard';
-import { Brand, DeepGradient, ImageScrimGradient, Radius, Shadow } from '../../constants/brand';
+import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { toDate } from '../../constants/rewards';
 import { canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
@@ -66,6 +69,19 @@ const eventStatus = (reg, now) => {
   return { live: false, ended: false, text: '' };
 };
 
+const FEATURED_MAX = 8;
+const SHORT_DATE = { weekday: 'short', day: 'numeric', month: 'short' };
+
+// Featured events that should be on screen right now: not ended, live ones first,
+// then the soonest to start.
+const visibleFeatured = (events, now) => events
+  .map((e) => ({ e, start: toDate(e.startDate)?.getTime() || 0, end: toDate(e.endDate)?.getTime() || 0 }))
+  .filter(({ end }) => !end || end > now)
+  .map((x) => ({ ...x, live: x.start <= now }))
+  .sort((a, b) => (Number(b.live) - Number(a.live)) || (a.live ? a.end - b.end : a.start - b.start))
+  .slice(0, FEATURED_MAX)
+  .map(({ e, live }) => ({ ...e, _live: live }));
+
 const SectionHeader = ({ title, action, onAction, icon }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
@@ -87,10 +103,10 @@ export default function HomeScreen() {
   const myOrgId = user?.orgId || '';
 
   const [rank, setRank] = useState(null);
-  const [featuredEvents, setFeaturedEvents] = useState([]);
+  const [featuredRaw, setFeaturedRaw] = useState([]);
+  const [featuredIndex, setFeaturedIndex] = useState(0);
   const [loadingFeatured, setLoadingFeatured] = useState(true);
   const [registrations, setRegistrations] = useState([]);
-  const [regLoaded, setRegLoaded] = useState(false);
 
   // Posted announcements + automatic ones (starting soon / live / results).
   const { items: announcements, loading: loadingAnnouncements } = useAnnouncementFeed(user, now);
@@ -98,8 +114,10 @@ export default function HomeScreen() {
 
   // Featured events: public ones from every organisation + featured events of MY
   // organisation (which may be "members only"). Two queries so the security rules
-  // can verify each one.
+  // can verify each one. Ended events are filtered out on the device (below), so a
+  // featured event disappears by itself the moment it ends.
   useEffect(() => {
+    if (!uid) return undefined; // wait for sign-in so the rules can check the queries
     const col = collection(db, 'events');
     const sources = { public: [], mine: [] };
     let waiting = myOrgId ? 2 : 1;
@@ -110,17 +128,20 @@ export default function HomeScreen() {
         sources[key] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
         const byId = new Map();
         [...sources.mine, ...sources.public].forEach((e) => byId.set(e.id, e));
-        setFeaturedEvents([...byId.values()].slice(0, 6));
+        setFeaturedRaw([...byId.values()]);
         if (first) { first = false; done(); }
       }, (error) => {
         console.error(`Featured ${key} events error:`, error);
         if (first) { first = false; done(); }
       });
     };
-    const unsubs = [listen('public', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('visibility', '==', 'public'), limit(6)))];
-    if (myOrgId) unsubs.push(listen('mine', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('orgId', '==', myOrgId), limit(6))));
+    const unsubs = [listen('public', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('visibility', '==', 'public')))];
+    if (myOrgId) unsubs.push(listen('mine', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('orgId', '==', myOrgId))));
     return () => unsubs.forEach((u) => u());
-  }, [myOrgId]);
+  }, [uid, myOrgId]);
+
+  const featuredEvents = useMemo(() => visibleFeatured(featuredRaw, now), [featuredRaw, now]);
+  const activeFeatured = Math.min(featuredIndex, Math.max(0, featuredEvents.length - 1));
 
   // All of my registrations (one simple query — no composite index needed).
   // "Up Next" and the "My Events" strip are both derived from it on the device.
@@ -129,17 +150,26 @@ export default function HomeScreen() {
     const q = query(collection(db, 'registrations'), where('userId', '==', uid));
     return onSnapshot(q, (snap) => {
       setRegistrations(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setRegLoaded(true);
     }, (error) => {
       console.error('Registrations error:', error);
-      setRegLoaded(true);
     });
   }, [uid]);
 
+  // My points, live: the moment results give me points the header updates.
+  const [myPoints, setMyPoints] = useState(null);
+  useEffect(() => {
+    if (!uid) return undefined;
+    return onSnapshot(doc(db, 'leaderboard', uid), (snap) => {
+      setMyPoints(snap.exists() ? snap.data().points || 0 : 0);
+    }, (e) => { console.error('Points listener error:', e); setMyPoints(0); });
+  }, [uid]);
+
+  // Rank depends on everyone's points: recalculated when my points change and whenever
+  // the dashboard comes back into view.
   useFocusEffect(useCallback(() => {
-    if (!uid) return;
+    if (!uid || myPoints === null) return;
     getMyRank(uid).then(setRank).catch((e) => console.error('Rank error:', e));
-  }, [uid]));
+  }, [uid, myPoints]));
 
   // Not-yet-ended events: live ones first, then by start time.
   const upcoming = useMemo(() => registrations
@@ -175,7 +205,6 @@ export default function HomeScreen() {
     else router.push('/announcements');
   };
 
-  const loadingReg = !!uid && !regLoaded;
   const firstName = (user?.fullName || 'there').trim().split(/\s+/)[0];
   const canPost = canPostAnnouncements(user);
   const openSearch = () => router.push({ pathname: '/events', params: { focus: String(new Date().getTime()) } });
@@ -190,26 +219,55 @@ export default function HomeScreen() {
     { href: '/myTeams', icon: 'people', label: 'My Teams', color: Brand.violet, bg: Brand.violetSoft },
   ];
 
-  const renderFeaturedEvent = ({ item }) => (
-    <TouchableOpacity activeOpacity={0.88} onPress={() => openEvent(item.id)} style={styles.featuredCard}>
-      <EventImage uri={item.image} style={styles.featuredCardImage} />
-      <LinearGradient colors={ImageScrimGradient} style={StyleSheet.absoluteFillObject} />
-      <View style={styles.featuredBadge}>
-        <Ionicons name="star" size={10} color={Brand.onPrimary} />
-        <Text style={styles.featuredBadgeText}>FEATURED</Text>
-      </View>
-      <View style={styles.featuredCardBody}>
-        <Text style={styles.featuredCardTitle} numberOfLines={1}>{item.title}</Text>
-        {!!item.tagline && <Text style={styles.featuredCardTagline} numberOfLines={2}>{item.tagline}</Text>}
-        {!!item.orgName && (
-          <View style={styles.featuredOrg}>
-            <Ionicons name="business-outline" size={11} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.featuredOrgText} numberOfLines={1}>{item.orgName}</Text>
+  const renderFeaturedEvent = ({ item }) => {
+    const start = toDate(item.startDate);
+    return (
+      <TouchableOpacity activeOpacity={0.9} onPress={() => openEvent(item.id)} style={styles.featuredCard}>
+        <EventImage uri={item.image} style={styles.featuredCardImage} />
+        <LinearGradient colors={['rgba(15,23,42,0.35)', 'rgba(15,23,42,0)', 'rgba(15,23,42,0.92)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFillObject} />
+        <View style={styles.featuredTop}>
+          {item._live ? (
+            <View style={[styles.featuredBadge, { backgroundColor: Brand.error }]}>
+              <View style={styles.featuredLiveDot} />
+              <Text style={styles.featuredBadgeText}>LIVE NOW</Text>
+            </View>
+          ) : (
+            <View style={styles.featuredBadge}>
+              <Ionicons name="star" size={10} color={Brand.onPrimary} />
+              <Text style={styles.featuredBadgeText}>FEATURED</Text>
+            </View>
+          )}
+          {start && (
+            <View style={styles.featuredDate}>
+              <Text style={styles.featuredDateMonth}>{start.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase()}</Text>
+              <Text style={styles.featuredDateDay}>{start.getDate()}</Text>
+            </View>
+          )}
+        </View>
+        <View style={styles.featuredCardBody}>
+          {!!item.category && <Text style={styles.featuredCategory}>{String(item.category).toUpperCase()}</Text>}
+          <Text style={styles.featuredCardTitle} numberOfLines={1}>{item.title}</Text>
+          {!!item.tagline && <Text style={styles.featuredCardTagline} numberOfLines={1}>{item.tagline}</Text>}
+          <View style={styles.featuredMetaRow}>
+            {start && (
+              <View style={styles.featuredMeta}>
+                <Ionicons name="time-outline" size={12} color="rgba(255,255,255,0.85)" />
+                <Text style={styles.featuredMetaText} numberOfLines={1}>
+                  {item._live ? `Ends ${formatTime(toDate(item.endDate) || start)}` : `${start.toLocaleDateString('en-IN', SHORT_DATE)} · ${formatTime(start)}`}
+                </Text>
+              </View>
+            )}
+            {!!item.location && (
+              <View style={[styles.featuredMeta, { flexShrink: 1 }]}>
+                <Ionicons name="location-outline" size={12} color="rgba(255,255,255,0.85)" />
+                <Text style={styles.featuredMetaText} numberOfLines={1}>{item.location}</Text>
+              </View>
+            )}
           </View>
-        )}
-      </View>
-    </TouchableOpacity>
-  );
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   const renderMyEvent = ({ item }) => {
     const st = eventStatus(item, now);
@@ -243,6 +301,9 @@ export default function HomeScreen() {
             <Text style={styles.greetingSmall}>{greetingFor(new Date(now).getHours())}</Text>
             <Text style={styles.greeting} numberOfLines={1}>{firstName} 👋</Text>
           </View>
+          <TouchableOpacity style={[styles.iconButton, { marginRight: 10 }]} onPress={openSearch} accessibilityRole="search" accessibilityLabel="Search events">
+            <Ionicons name="search-outline" size={20} color={Brand.heroText} />
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.iconButton}
             onPress={() => router.push('/announcements')}
@@ -260,84 +321,92 @@ export default function HomeScreen() {
             <Text style={styles.orgChipText} numberOfLines={1}>{user.orgName}{user.department ? ` · ${user.department}` : ''}</Text>
           </View>
         )}
-        <TouchableOpacity style={styles.searchPill} onPress={openSearch} activeOpacity={0.85} accessibilityRole="search">
-          <Ionicons name="search-outline" size={18} color={Brand.heroTextMuted} />
-          <Text style={styles.searchPillText}>Search events, venues, organisers…</Text>
+        <TouchableOpacity style={styles.statsStrip} activeOpacity={0.85} onPress={() => router.push('/leaderboard')} accessibilityLabel="Open leaderboard">
+          <View style={styles.statItem}>
+            <View style={[styles.statIcon, { backgroundColor: 'rgba(249,115,22,0.22)' }]}><Ionicons name="trophy" size={14} color={Brand.heroAccent} /></View>
+            <View>
+              <Text style={styles.statValue} numberOfLines={1}>{rank?.rank ? `#${rank.rank}` : '—'}</Text>
+              <Text style={styles.statLabel}>{rank?.rank ? 'Rank' : 'Unranked'}</Text>
+            </View>
+          </View>
+          <View style={styles.statDivider} />
+          <View style={styles.statItem}>
+            <View style={[styles.statIcon, { backgroundColor: 'rgba(165,180,252,0.22)' }]}><Ionicons name="flash" size={14} color="#C7D2FE" /></View>
+            <View>
+              <Text style={styles.statValue} numberOfLines={1}>{myPoints ?? rank?.points ?? 0}</Text>
+              <Text style={styles.statLabel}>Points</Text>
+            </View>
+          </View>
+          <View style={styles.statDivider} />
+          <View style={styles.statItem}>
+            <View style={[styles.statIcon, { backgroundColor: 'rgba(74,222,128,0.20)' }]}><Ionicons name="calendar" size={14} color="#86EFAC" /></View>
+            <View>
+              <Text style={styles.statValue} numberOfLines={1}>{registrations.length}</Text>
+              <Text style={styles.statLabel}>Joined</Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={Brand.heroTextMuted} />
         </TouchableOpacity>
       </LinearGradient>
 
-      {/* ---------- Stats: rank · points · events ---------- */}
-      <TouchableOpacity style={styles.statsCard} activeOpacity={0.9} onPress={() => router.push('/leaderboard')}>
-        <View style={styles.stat}>
-          <View style={[styles.statIcon, { backgroundColor: Brand.accentSoft }]}><Ionicons name="trophy" size={16} color={Brand.accent} /></View>
-          <Text style={styles.statValue} numberOfLines={1}>{rank?.rank ? `#${rank.rank}` : '—'}</Text>
-          <Text style={styles.statLabel}>{rank?.rank ? 'Your rank' : 'Unranked'}</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <View style={[styles.statIcon, { backgroundColor: Brand.primarySoft }]}><Ionicons name="flash" size={16} color={Brand.primary} /></View>
-          <Text style={styles.statValue} numberOfLines={1}>{rank?.points ?? 0}</Text>
-          <Text style={styles.statLabel}>Points</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <View style={[styles.statIcon, { backgroundColor: Brand.successSoft }]}><Ionicons name="calendar" size={16} color={Brand.success} /></View>
-          <Text style={styles.statValue} numberOfLines={1}>{registrations.length}</Text>
-          <Text style={styles.statLabel}>Joined</Text>
-        </View>
-      </TouchableOpacity>
-
-      {/* ---------- Up Next ---------- */}
-      <View style={styles.section}>
-        <SectionHeader title="Up Next" action={registrations.length ? 'My events' : null} onAction={() => router.push('/registeredEvents')} />
-        {loadingReg ? (
-          <View style={[styles.upNextCard, styles.centerBox]}><ActivityIndicator color={Brand.primary} /></View>
-        ) : upNext ? (
+      {/* ---------- Up Next (hidden when nothing is coming up) ---------- */}
+      {upNext && (
+        <View style={styles.section}>
+          <SectionHeader title="Up Next" action="My events" onAction={() => router.push('/registeredEvents')} />
           <TouchableOpacity style={styles.upNextCard} activeOpacity={0.88} onPress={() => openEvent(upNext.eventId)}>
             <LinearGradient colors={DeepGradient} style={styles.dateTile}>
               <Text style={styles.dateTileMonth}>{upNextStart ? upNextStart.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase() : 'TBA'}</Text>
               <Text style={styles.dateTileDay}>{upNextStart ? upNextStart.getDate() : '–'}</Text>
             </LinearGradient>
             <View style={styles.upNextBody}>
+              <Text style={styles.upNextName} numberOfLines={1}>{upNext.eventName}</Text>
+              <Text style={styles.upNextMetaText} numberOfLines={1}>
+                {upNextStart ? `${formatTime(upNextStart)}${upNextEnd ? ` – ${formatTime(upNextEnd)}` : ''}` : ''}
+                {upNextStart && upNext.location ? ' · ' : ''}
+                {upNext.location || ''}
+              </Text>
               {upNextStatus?.text ? (
                 <View style={[styles.statusPill, upNextStatus.live ? styles.statusLive : styles.statusSoon]}>
-                  {upNextStatus.live ? <View style={styles.liveDot} /> : <Ionicons name="time-outline" size={12} color={Brand.accentText} />}
+                  {upNextStatus.live ? <View style={styles.liveDot} /> : <Ionicons name="time-outline" size={11} color={Brand.accentText} />}
                   <Text style={[styles.statusText, { color: upNextStatus.live ? Brand.success : Brand.accentText }]}>
                     {upNextStatus.live ? `LIVE · ${upNextStatus.text}` : upNextStatus.text}
                   </Text>
                 </View>
               ) : null}
-              <Text style={styles.upNextName} numberOfLines={2}>{upNext.eventName}</Text>
-              {upNextStart && (
-                <View style={styles.upNextMeta}>
-                  <Ionicons name="time-outline" size={13} color={Brand.textSubtle} />
-                  <Text style={styles.upNextMetaText} numberOfLines={1}>
-                    {formatTime(upNextStart)}{upNextEnd ? ` – ${formatTime(upNextEnd)}` : ''}
-                  </Text>
-                </View>
-              )}
-              {!!upNext.location && (
-                <View style={styles.upNextMeta}>
-                  <Ionicons name="location-outline" size={13} color={Brand.textSubtle} />
-                  <Text style={styles.upNextMetaText} numberOfLines={1}>{upNext.location}</Text>
-                </View>
-              )}
             </View>
-            <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+            <Ionicons name="chevron-forward" size={16} color={Brand.placeholder} />
           </TouchableOpacity>
-        ) : (
-          <View style={styles.emptyCard}>
-            <View style={styles.emptyIcon}><Ionicons name="calendar-clear-outline" size={20} color={Brand.primary} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.emptyTitle}>Nothing coming up</Text>
-              <Text style={styles.emptyText}>Register for an event and it will show here.</Text>
+        </View>
+      )}
+
+      {/* ---------- Featured events ---------- */}
+      {(loadingFeatured || featuredEvents.length > 0) && (
+        <View style={styles.section}>
+          <SectionHeader title="Featured Events" action="All events" onAction={() => router.push('/events')} />
+          {loadingFeatured ? (
+            <ActivityIndicator color={Brand.primary} style={{ height: 180 }} />
+          ) : (
+            <FlatList
+              data={featuredEvents}
+              renderItem={renderFeaturedEvent}
+              keyExtractor={(item) => item.id}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={CARD_WIDTH + 14}
+              decelerationRate="fast"
+              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}
+              onMomentumScrollEnd={(ev) => setFeaturedIndex(Math.round(ev.nativeEvent.contentOffset.x / (CARD_WIDTH + 14)))}
+            />
+          )}
+          {!loadingFeatured && featuredEvents.length > 1 && (
+            <View style={styles.dots}>
+              {featuredEvents.map((e, i) => (
+                <View key={e.id} style={[styles.dot, i === activeFeatured && styles.dotActive]} />
+              ))}
             </View>
-            <TouchableOpacity style={styles.emptyButton} onPress={() => router.push('/events')}>
-              <Text style={styles.emptyButtonText}>Explore</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
+          )}
+        </View>
+      )}
 
       {/* ---------- Quick actions ---------- */}
       <View style={styles.quickActions}>
@@ -384,27 +453,6 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {/* ---------- Featured events ---------- */}
-      {(loadingFeatured || featuredEvents.length > 0) && (
-        <View style={styles.section}>
-          <SectionHeader title="Featured Events" action="All events" onAction={() => router.push('/events')} />
-          {loadingFeatured ? (
-            <ActivityIndicator color={Brand.primary} style={{ height: 180 }} />
-          ) : (
-            <FlatList
-              data={featuredEvents}
-              renderItem={renderFeaturedEvent}
-              keyExtractor={(item) => item.id}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              snapToInterval={CARD_WIDTH + 14}
-              decelerationRate="fast"
-              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}
-            />
-          )}
-        </View>
-      )}
-
       {/* ---------- My events ---------- */}
       {myEvents.length > 0 && (
         <View style={styles.section}>
@@ -429,7 +477,7 @@ const styles = StyleSheet.create({
   centerBox: { justifyContent: 'center', alignItems: 'center', minHeight: 90 },
 
   // Header
-  header: { paddingHorizontal: 20, paddingTop: 56, paddingBottom: 64, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
+  header: { paddingHorizontal: 20, paddingTop: 56, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
   headerGlow: { position: 'absolute', top: -80, right: -60, width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(249,115,22,0.14)' },
   headerRow: { flexDirection: 'row', alignItems: 'center' },
   avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.28)', alignItems: 'center', justifyContent: 'center' },
@@ -441,19 +489,17 @@ const styles = StyleSheet.create({
   badgeText: { color: Brand.onPrimary, fontSize: 9.5, fontWeight: '800' },
   orgChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', marginTop: 14, paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill, backgroundColor: 'rgba(255,255,255,0.10)' },
   orgChipText: { color: Brand.heroText, fontSize: 12.5, fontWeight: '600', marginLeft: 6, flexShrink: 1 },
-  searchPill: { flexDirection: 'row', alignItems: 'center', marginTop: 16, height: 46, borderRadius: 23, paddingHorizontal: 16, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
-  searchPillText: { color: Brand.heroTextMuted, fontSize: 14.5, marginLeft: 10 },
 
-  // Stats
-  statsCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, marginTop: -40, paddingVertical: 16, borderRadius: Radius.xl, backgroundColor: Brand.surface, ...Shadow.lg },
-  stat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
-  statIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
-  statValue: { fontSize: 20, fontWeight: '800', color: Brand.text, letterSpacing: -0.3 },
-  statLabel: { fontSize: 11.5, fontWeight: '600', color: Brand.textSubtle, marginTop: 1 },
-  statDivider: { width: 1, height: 44, backgroundColor: Brand.border },
+  // Stats strip (rank · points · joined) inside the header
+  statsStrip: { flexDirection: 'row', alignItems: 'center', marginTop: 16, paddingVertical: 10, paddingHorizontal: 12, borderRadius: Radius.lg, backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' },
+  statItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  statValue: { fontSize: 16, fontWeight: '800', color: Brand.heroText, letterSpacing: -0.2 },
+  statLabel: { fontSize: 10.5, fontWeight: '600', color: Brand.heroTextMuted, marginTop: -1 },
+  statDivider: { width: 1, height: 28, backgroundColor: 'rgba(255,255,255,0.16)', marginHorizontal: 8 },
 
   // Sections
-  section: { marginTop: 26 },
+  section: { marginTop: 24 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 12 },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: Brand.text, letterSpacing: -0.3 },
   sectionAction: { flexDirection: 'row', alignItems: 'center' },
@@ -461,44 +507,51 @@ const styles = StyleSheet.create({
   seeAllRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
 
   // Up Next
-  upNextCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, padding: 12, borderRadius: Radius.lg, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, ...Shadow.md },
-  dateTile: { width: 62, height: 70, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  dateTileMonth: { color: Brand.heroAccent, fontSize: 11.5, fontWeight: '800', letterSpacing: 1 },
-  dateTileDay: { color: Brand.heroText, fontSize: 26, fontWeight: '800', marginTop: -2 },
+  upNextCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, padding: 10, borderRadius: Radius.lg, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  dateTile: { width: 48, height: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  dateTileMonth: { color: Brand.heroAccent, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  dateTileDay: { color: Brand.heroText, fontSize: 20, fontWeight: '800', marginTop: -2 },
   upNextBody: { flex: 1, marginHorizontal: 12 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill, marginBottom: 5 },
+  upNextName: { fontSize: 15, fontWeight: '800', color: Brand.text, letterSpacing: -0.2 },
+  upNextMetaText: { fontSize: 12, color: Brand.textMuted, marginTop: 2 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: Radius.pill, marginTop: 5 },
   statusLive: { backgroundColor: Brand.successSoft },
   statusSoon: { backgroundColor: Brand.accentSoft },
-  statusText: { fontSize: 11.5, fontWeight: '800', marginLeft: 4 },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Brand.success },
-  upNextName: { fontSize: 16, fontWeight: '800', color: Brand.text, letterSpacing: -0.2 },
-  upNextMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  upNextMetaText: { fontSize: 12.5, color: Brand.textMuted, marginLeft: 4, flexShrink: 1 },
+  statusText: { fontSize: 10.5, fontWeight: '800', marginLeft: 4 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Brand.success },
 
   // Empty states
   emptyCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, padding: 14, borderRadius: Radius.lg, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, borderStyle: 'dashed' },
   emptyIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   emptyTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
   emptyText: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
-  emptyButton: { marginLeft: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: Radius.pill, backgroundColor: Brand.primary },
-  emptyButtonText: { color: Brand.onPrimary, fontWeight: '700', fontSize: 13 },
 
   // Quick actions
-  quickActions: { flexDirection: 'row', marginHorizontal: 20, marginTop: 22, padding: 10, borderRadius: Radius.lg, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  quickActions: { flexDirection: 'row', marginHorizontal: 20, marginTop: 24, padding: 10, borderRadius: Radius.lg, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
   quickAction: { flex: 1, alignItems: 'center', paddingVertical: 6 },
   quickIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   quickLabel: { marginTop: 7, fontWeight: '700', fontSize: 12, color: Brand.text },
 
   // Featured
-  featuredCard: { width: CARD_WIDTH, height: 190, borderRadius: Radius.xl, marginRight: 14, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: Brand.hero },
+  featuredCard: { width: CARD_WIDTH, height: 210, borderRadius: Radius.xl, marginRight: 14, overflow: 'hidden', justifyContent: 'space-between', backgroundColor: Brand.hero, ...Shadow.md },
   featuredCardImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  featuredBadge: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.accent, paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill },
-  featuredBadgeText: { color: Brand.onPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginLeft: 4 },
-  featuredCardBody: { padding: 14 },
-  featuredCardTitle: { fontSize: 19, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 },
-  featuredCardTagline: { fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 3, lineHeight: 18 },
-  featuredOrg: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  featuredOrgText: { fontSize: 11.5, color: 'rgba(255,255,255,0.8)', marginLeft: 4, fontWeight: '600', flexShrink: 1 },
+  featuredTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', padding: 12 },
+  featuredBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Brand.accent, paddingHorizontal: 9, paddingVertical: 4, borderRadius: Radius.pill },
+  featuredBadgeText: { color: Brand.onPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  featuredLiveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
+  featuredDate: { backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: Radius.md, paddingHorizontal: 10, paddingVertical: 5, alignItems: 'center', minWidth: 46 },
+  featuredDateMonth: { fontSize: 10, fontWeight: '800', color: Brand.accentText, letterSpacing: 0.8 },
+  featuredDateDay: { fontSize: 18, fontWeight: '800', color: Brand.text, marginTop: -1 },
+  featuredCardBody: { padding: 14, paddingTop: 0 },
+  featuredCategory: { fontSize: 10.5, fontWeight: '800', color: 'rgba(255,255,255,0.75)', letterSpacing: 1.2, marginBottom: 3 },
+  featuredCardTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 },
+  featuredCardTagline: { fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 2 },
+  featuredMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
+  featuredMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  featuredMetaText: { fontSize: 12, color: 'rgba(255,255,255,0.9)', fontWeight: '600', flexShrink: 1 },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 10 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Brand.border },
+  dotActive: { width: 18, backgroundColor: Brand.primary },
 
   // My events
   myEventCard: { width: 150, backgroundColor: Brand.surface, padding: 12, borderRadius: Radius.lg, marginRight: 12, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },

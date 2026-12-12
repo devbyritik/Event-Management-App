@@ -1,13 +1,14 @@
 import { Link, useRouter } from 'expo-router';
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import AuthInput from '../../components/auth/AuthInput';
 import AuthLayout from '../../components/auth/AuthLayout';
 import GradientButton from '../../components/auth/GradientButton';
 import { Brand } from '../../constants/brand';
 import { auth } from '../../firebaseConfig';
+import { appAlert } from '../../lib/dialog';
 
 // Accept either a full email (e.g. sysadmin@gmail.com) or an Institute ID
 const toEmail = (id) => (id.includes('@') ? id : `${id}@techfest.app`);
@@ -67,7 +68,7 @@ export default function LoginScreen() {
     }
     const email = toEmail(id);
     if (email.toLowerCase().endsWith('@techfest.app')) {
-      Alert.alert(
+      appAlert(
         'Contact an admin',
         "Accounts created with an Institute ID don't have a real email inbox, so we can't send a reset link. Please ask an event admin to reset your account."
       );
@@ -83,11 +84,11 @@ export default function LoginScreen() {
         return;
       }
       if (error.code === 'auth/too-many-requests') {
-        Alert.alert('Too many requests', 'Please wait a few minutes before trying again.');
+        appAlert('Too many requests', 'Please wait a few minutes before trying again.');
         return;
       }
       if (error.code === 'auth/network-request-failed') {
-        Alert.alert('Network error', 'Check your internet connection and try again.');
+        appAlert('Network error', 'Check your internet connection and try again.');
         return;
       }
       // Other errors (e.g. user-not-found) fall through to the generic message
@@ -96,7 +97,7 @@ export default function LoginScreen() {
     } finally {
       setResetting(false);
     }
-    Alert.alert('Check your email', `If an account exists for ${email}, a password reset link has been sent. Check your inbox and spam folder.`);
+    appAlert('Check your email', `If an account exists for ${email}, a password reset link has been sent. Check your inbox and spam folder.`);
   };
 
   return (

@@ -4,13 +4,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, DeepGradient, Radius, Shadow } from '../constants/brand';
 import { certificateMeta, formatDate, toDate } from '../constants/rewards';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { shareCertificatePdf } from '../lib/certificatePdf';
+import CertificateTemplateView from '../components/CertificateTemplateView';
+import { loadTemplate, valuesForCertificate } from '../lib/certificateTemplates';
+import { appAlert } from '../lib/dialog';
 
 // On-screen certificate preview (mirrors the PDF design).
 function CertificatePreview({ cert }) {
@@ -32,6 +35,36 @@ function CertificatePreview({ cert }) {
         <Text style={styles.certFoot}>Issued {formatDate(cert.issuedAt || cert.eventEndDate)}{cert.issuedByName ? ` by ${cert.issuedByName}` : ''}</Text>
         <Text style={styles.certId}>ID: {cert.id}</Text>
       </View>
+    </View>
+  );
+}
+
+// Shows the event's custom design (if it has one) with this person's details,
+// otherwise the built-in design.
+function CertificateViewer({ cert }) {
+  const { width } = useWindowDimensions();
+  const [state, setState] = useState({ id: null, template: null, failed: false });
+
+  useEffect(() => {
+    if (!cert.templateId) return undefined;
+    let alive = true;
+    loadTemplate(cert.templateId)
+      .then((t) => alive && setState({ id: cert.id, template: t, failed: false }))
+      .catch((e) => {
+        console.warn('Certificate design unavailable:', e?.message || e);
+        if (alive) setState({ id: cert.id, template: null, failed: true });
+      });
+    return () => { alive = false; };
+  }, [cert.id, cert.templateId]);
+
+  if (!cert.templateId || (state.id === cert.id && state.failed)) return <CertificatePreview cert={cert} />;
+  if (state.id !== cert.id || !state.template) {
+    return <View style={styles.viewerLoading}><ActivityIndicator color="#fff" /><Text style={styles.viewerLoadingText}>Loading certificate…</Text></View>;
+  }
+  const w = Math.min(width - 32, 640);
+  return (
+    <View style={styles.customWrap}>
+      <CertificateTemplateView template={state.template} values={valuesForCertificate(cert, state.template.fields)} width={w} />
     </View>
   );
 }
@@ -61,7 +94,7 @@ export default function MyCertificatesScreen() {
       await shareCertificatePdf(cert);
     } catch (e) {
       console.error('PDF error:', e);
-      Alert.alert('Could not create PDF', e.message);
+      appAlert('Could not create PDF', 'Please try again in a moment.\n\n' + (e?.message || ''), undefined, { type: 'error' });
     } finally {
       setSharing(false);
     }
@@ -123,7 +156,7 @@ export default function MyCertificatesScreen() {
         <Pressable style={styles.backdrop} onPress={() => setSelected(null)}>
           <Pressable onPress={() => {}} style={{ width: '100%' }}>
             <ScrollView contentContainerStyle={{ paddingVertical: 20 }}>
-              {selected && <CertificatePreview cert={selected} />}
+              {selected && <CertificateViewer cert={selected} />}
               <View style={styles.modalActions}>
                 <TouchableOpacity style={[styles.modalBtn, { backgroundColor: Brand.surface }]} onPress={() => setSelected(null)}>
                   <Text style={[styles.modalBtnText, { color: Brand.text }]}>Close</Text>
@@ -131,8 +164,8 @@ export default function MyCertificatesScreen() {
                 <TouchableOpacity style={[styles.modalBtn, { backgroundColor: Brand.primary }]} onPress={() => handleShare(selected)} disabled={sharing}>
                   {sharing ? <ActivityIndicator color="#fff" /> : (
                     <>
-                      <Ionicons name="share-outline" size={18} color="#fff" />
-                      <Text style={[styles.modalBtnText, { color: '#fff', marginLeft: 6 }]}>Save / Share PDF</Text>
+                      <Ionicons name="download-outline" size={18} color="#fff" />
+                      <Text style={[styles.modalBtnText, { color: '#fff', marginLeft: 6 }]}>Download PDF</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -174,6 +207,9 @@ const styles = StyleSheet.create({
   certPillText: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   certFoot: { fontSize: 12, color: Brand.textSubtle, marginTop: 16 },
   certId: { fontSize: 9, color: Brand.placeholder, marginTop: 4, fontFamily: 'monospace' },
+  viewerLoading: { height: 220, alignItems: 'center', justifyContent: 'center' },
+  viewerLoadingText: { color: '#fff', marginTop: 10, opacity: 0.85 },
+  customWrap: { alignSelf: 'center', borderRadius: 6, overflow: 'hidden', backgroundColor: '#fff' },
   modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   modalBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: Radius.md },
   modalBtnText: { fontWeight: '700', fontSize: 15 },

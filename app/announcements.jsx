@@ -4,10 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useState } from 'react';
-import {
-  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform,
-  ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AnnouncementCard from '../components/AnnouncementCard';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -21,6 +18,7 @@ import {
 } from '../lib/announcements';
 import { useAnnouncementFeed } from '../lib/announcementFeed';
 import { useReadState } from '../lib/readState';
+import { appAlert } from '../lib/dialog';
 
 function Composer({ visible, onClose, user }) {
   const options = audienceOptions(user);
@@ -35,8 +33,8 @@ function Composer({ visible, onClose, user }) {
   const submit = async () => {
     const t = title.trim();
     const m = message.trim();
-    if (!t) return Alert.alert('Add a title', 'Please write a short title for the announcement.');
-    if (!options.some((o) => o.key === scope)) return Alert.alert('Choose who sees it', 'Please select an audience.');
+    if (!t) return appAlert('Add a title', 'Please write a short title for the announcement.');
+    if (!options.some((o) => o.key === scope)) return appAlert('Choose who sees it', 'Please select an audience.');
     setSaving(true);
     try {
       await addDoc(collection(db, 'announcements'), {
@@ -55,7 +53,7 @@ function Composer({ visible, onClose, user }) {
       onClose();
     } catch (error) {
       console.error('Post announcement failed:', error);
-      Alert.alert('Could not post', error.code === 'permission-denied'
+      appAlert('Could not post', error.code === 'permission-denied'
         ? 'You are not allowed to post to this audience. Make sure the latest Firestore rules are published.'
         : 'Please check your connection and try again.');
     } finally {
@@ -164,19 +162,19 @@ export default function AnnouncementsScreen() {
   };
 
   const confirmMarkAll = () => {
-    Alert.alert('Mark all as read?', `${unreadCount} unread item${unreadCount !== 1 ? 's' : ''} will be marked as read.`, [
+    appAlert('Mark all as read?', `${unreadCount} unread item${unreadCount !== 1 ? 's' : ''} will be marked as read.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Mark all as read', onPress: () => { markAllRead(items); setFilter('all'); } },
     ]);
   };
 
   const confirmDelete = (a) => {
-    Alert.alert('Delete announcement?', `"${a.title}" will be removed for everyone.`, [
+    appAlert('Delete announcement?', `"${a.title}" will be removed for everyone.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: () => deleteAnnouncement(a.id).catch((e) => {
           console.error('Delete announcement failed:', e);
-          Alert.alert('Error', 'Could not delete the announcement.');
+          appAlert('Error', 'Could not delete the announcement.');
         }),
       },
     ]);

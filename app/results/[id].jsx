@@ -1,10 +1,10 @@
 // Publish Results — pick 1st / 2nd / 3rd for an ended event, then issue
 // certificates (position or participation) and award leaderboard points.
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POINTS, POSITION_META } from '../../constants/rewards';
@@ -12,6 +12,9 @@ import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import { hasEventEnded, loadParticipants, publishResults } from '../../lib/results';
+import { appAlert } from '../../lib/dialog';
+import CertificateDesignPicker from '../../components/CertificateDesignPicker';
+import { takePendingPick } from '../../lib/certificateTemplates';
 
 export default function PublishResultsScreen() {
   const { id } = useLocalSearchParams();
@@ -24,6 +27,21 @@ export default function PublishResultsScreen() {
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState('');
+  const [design, setDesign] = useState({ mode: 'default', single: null, winner: null, participation: null });
+
+  // A design just uploaded from here ("Upload new design") is selected automatically.
+  useFocusEffect(useCallback(() => {
+    const pick = takePendingPick();
+    if (!pick) return;
+    setDesign((d) => ({ ...d, mode: pick.slot === 'single' ? 'single' : 'separate', [pick.slot]: pick.id }));
+  }, []));
+
+  // Template id per kind of certificate (null = built-in design).
+  const templateIds = design.mode === 'single'
+    ? { winner: design.single, participation: design.single }
+    : design.mode === 'separate'
+      ? { winner: design.winner, participation: design.participation }
+      : { winner: null, participation: null };
 
   useEffect(() => {
     if (!id || !user) return;
@@ -62,28 +80,35 @@ export default function PublishResultsScreen() {
   const winnersCount = [1, 2, 3].filter((p) => positions[p]).length;
 
   const confirmPublish = () => {
+    if (design.mode === 'single' && !design.single) {
+      return appAlert('Choose a design', 'Select the certificate design for everyone, or switch to the Default design.', undefined, { type: 'warning' });
+    }
+    if (design.mode === 'separate' && (!design.winner || !design.participation)) {
+      return appAlert('Choose both designs', 'Select a design for winners and one for participants, or switch to “One for all”.', undefined, { type: 'warning' });
+    }
     const missing = [1, 2, 3].filter((p) => !positions[p] && participants.length >= p);
     const lines = [
       `${participants.length} participant${participants.length !== 1 ? 's' : ''} will receive a certificate.`,
       ...[1, 2, 3].filter((p) => positions[p]).map((p) => `${POSITION_META[p].medal} ${participants.find((x) => x.userId === positions[p])?.name}`),
       missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
+      `\nDesign: ${design.mode === 'default' ? 'Default HeckFest certificate' : design.mode === 'single' ? 'Your design (one for all)' : 'Separate winner & participation designs'}`,
       '\nThis cannot be undone.',
     ];
-    Alert.alert('Publish results?', lines.join('\n'), [
+    appAlert('Publish results?', lines.join('\n'), [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Publish', onPress: doPublish },
-    ]);
+    ], { type: 'confirm' });
   };
 
   const doPublish = async () => {
     setPublishing(true);
     try {
-      const { issued } = await publishResults({ event, participants, positions, actor: user });
-      Alert.alert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
+      const { issued } = await publishResults({ event, participants, positions, actor: user, templateIds });
+      appAlert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
       router.back();
     } catch (err) {
       console.error('Publish results error:', err);
-      Alert.alert('Error', 'Could not publish results. You can safely try again.\n\n' + err.message);
+      appAlert('Could not publish results', 'Nothing was lost — you can safely try again.\n\n' + err.message, undefined, { type: 'error' });
     } finally {
       setPublishing(false);
     }
@@ -157,6 +182,7 @@ export default function PublishResultsScreen() {
               <Ionicons name="ribbon-outline" size={15} color={Brand.primary} />
               <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each</Text>
             </View>
+            <CertificateDesignPicker user={user} value={design} onChange={setDesign} />
             <Text style={styles.section}>PARTICIPANTS ({participants.length})</Text>
           </View>
         }
