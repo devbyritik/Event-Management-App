@@ -256,6 +256,7 @@ export default function EventsScreen() {
         />
       )}
 
+      {(staff || myOrg) ? (
       <Link href="/organizeEvent" asChild>
         <TouchableOpacity style={styles.fab} activeOpacity={0.85}>
           <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
@@ -264,6 +265,7 @@ export default function EventsScreen() {
           </LinearGradient>
         </TouchableOpacity>
       </Link>
+      ) : null}
     </SafeAreaView>
   );
 }

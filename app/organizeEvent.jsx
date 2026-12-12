@@ -2,11 +2,13 @@
 //
 //  Every event belongs to the organisation of the staff member who creates it
 //  (orgId '' = platform event, created by a System Admin / staff without org).
-//  - User (in an org)   → request goes to their department Head + Org Admin.
-//  - External user      → request goes to the System Admin.
-//  - Head               → event waits for THEIR Organisation Admin's approval.
-//  - Org Admin          → own-organisation event, live immediately.
-//  - System Admin       → platform event, live immediately.
+//  - User (in an org)   → request goes to their department Head (+ Org Admin).
+//  - External user      → can't request events; asked to join their organisation first.
+//  - Head               → event waits for THEIR Organisation Admin's approval; the Org Admin
+//                         decides the audience (members only / everyone) while approving.
+//  - Org Admin          → own-organisation event, live immediately; picks the audience in a
+//                         confirmation dialog when publishing (not in the form).
+//  - System Admin       → platform event (no organisation), live immediately, always public.
 //  - Opened with ?requestId=… by a reviewer → form is pre-filled from that
 //    request, and submitting creates the event and marks the request accepted.
 import { Ionicons } from '@expo/vector-icons';
@@ -22,9 +24,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import { Brand, Radius, Shadow } from '../constants/brand';
-import { CATEGORIES, VISIBILITY } from '../constants/eventMeta';
+import { CATEGORIES } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
-import { canApproveEvent, canCreateEvents, isHead, normalizeRole } from '../constants/roles';
+import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
 
@@ -52,30 +54,6 @@ function Field({ label, error, hint, max, value, style, inputStyle, ...props }) 
         {...props}
       />
       {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
-    </View>
-  );
-}
-
-// "Who can see this event" — two big option cards.
-function AudiencePicker({ value, onChange, orgName }) {
-  return (
-    <View style={{ gap: 10 }}>
-      {['public', 'org'].map((key) => {
-        const v = VISIBILITY[key];
-        const active = value === key;
-        return (
-          <TouchableOpacity key={key} style={[styles.audienceOption, active && styles.audienceActive]} onPress={() => onChange(key)} activeOpacity={0.85}>
-            <View style={[styles.audienceIcon, active && { backgroundColor: Brand.primary }]}>
-              <Ionicons name={v.icon} size={18} color={active ? '#fff' : Brand.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.audienceTitle}>{key === 'org' ? `Only ${orgName || 'my organisation'}` : v.label}</Text>
-              <Text style={styles.audienceDesc}>{key === 'org' ? `Only members of ${orgName || 'this organisation'} can see and join` : v.desc}</Text>
-            </View>
-            <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? Brand.primary : Brand.placeholder} />
-          </TouchableOpacity>
-        );
-      })}
     </View>
   );
 }
@@ -127,7 +105,6 @@ const OrganizeEventScreen = () => {
   const [endDate, setEndDate] = useState(at(1, 17));
   const [image, setImage] = useState(null);
   const [category, setCategory] = useState('Technical');
-  const [visibility, setVisibility] = useState('public');
   const [motivation, setMotivation] = useState('');
   const [resources, setResources] = useState('');
   const [errors, setErrors] = useState({});
@@ -153,7 +130,6 @@ const OrganizeEventScreen = () => {
           setFee(r.fee > 0 ? String(r.fee) : '');
           setMaxParticipants(r.maxParticipants ? String(r.maxParticipants) : '');
           if (r.category) setCategory(r.category);
-          if (r.audience === 'org' || r.audience === 'public') setVisibility(r.audience);
           if (toDate(r.startDate)) setStartDate(toDate(r.startDate));
           if (toDate(r.endDate)) setEndDate(toDate(r.endDate));
         }
@@ -227,7 +203,6 @@ const OrganizeEventScreen = () => {
       requesterInstituteId: user.instituteId || '',
       motivation: motivation.trim(),
       resources: resources.trim(),
-      audience: myOrgId ? visibility : 'public',
       orgId: myOrgId,
       orgName: myOrgName,
       department: myOrgId ? user.department : '',
@@ -240,7 +215,9 @@ const OrganizeEventScreen = () => {
     router.back();
   };
 
-  const submitEvent = async () => {
+  // visibility: decided by the Org Admin when publishing their own event; Heads' events
+  // stay 'org' until the Org Admin chooses while approving; platform events are public.
+  const submitEvent = async (visibility = myOrgId ? 'org' : 'public') => {
     // Poster upload is optional: if Storage fails (e.g. billing disabled),
     // the event is still created and shows a placeholder instead.
     let imageUrl = null;
@@ -266,8 +243,6 @@ const OrganizeEventScreen = () => {
       department: user.department || '',
       orgId: myOrgId,
       orgName: myOrgName,
-      // Org events: chosen audience (an Org Admin confirms it while approving).
-      // Platform events are always public.
       visibility: myOrgId ? visibility : 'public',
       status: autoApprove ? 'approved' : 'pending',
       isFeatured: false,
@@ -289,7 +264,7 @@ const OrganizeEventScreen = () => {
     }
 
     const msg = autoApprove
-      ? 'Your event is live in Discover.'
+      ? (myOrgId && visibility === 'org' ? `Your event is live for ${myOrgName} members.` : 'Your event is live in Discover for everyone.')
       : `Your event was sent to the Organisation Admin of ${myOrgName || 'your organisation'} for approval.`;
     Alert.alert('Event created', posterFailed ? `${msg}\n\nThe poster could not be uploaded, so a placeholder will be shown.` : msg);
     router.back();
@@ -301,10 +276,28 @@ const OrganizeEventScreen = () => {
       Alert.alert('Check the form', 'Some fields need your attention.');
       return;
     }
+    // An Org Admin publishing their own event approves it right away — so this is
+    // where they choose the audience, exactly like when approving a Head's event.
+    if (!isRequestMode && autoApprove && myOrgId) {
+      Alert.alert(
+        'Who can see this event?',
+        `Approve "${title.trim()}" for members of ${myOrgName} only, or for every user on the platform?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: `Only ${myOrgName}`, onPress: () => runSubmit('org') },
+          { text: 'Everyone', onPress: () => runSubmit('public') },
+        ]
+      );
+      return;
+    }
+    runSubmit();
+  };
+
+  const runSubmit = async (visibility) => {
     setSubmitting(true);
     try {
       if (isRequestMode) await submitRequest();
-      else await submitEvent();
+      else await submitEvent(visibility);
     } catch (error) {
       console.error('Submit error:', error);
       Alert.alert('Error', 'Could not submit. Please try again.\n\n' + (error.message || ''));
@@ -313,18 +306,34 @@ const OrganizeEventScreen = () => {
     }
   };
 
+  // Users who don't belong to a registered organisation can't request events.
+  if (isRequestMode && !myOrgId) {
+    return (
+      <View style={styles.blocked}>
+        <View style={styles.blockedIcon}><Ionicons name="business-outline" size={34} color={Brand.primary} /></View>
+        <Text style={styles.blockedTitle}>Join your organisation first</Text>
+        <Text style={styles.blockedText}>
+          Event requests go to the Department Head of your college, school or company. You are signed up as an
+          external user, so there is no Head to send it to. You can still join events from every organisation in Discover.
+        </Text>
+        <TouchableOpacity style={styles.blockedBtn} onPress={() => router.replace('/joinOrganization')} activeOpacity={0.85}>
+          <Ionicons name="enter-outline" size={18} color="#fff" />
+          <Text style={styles.blockedBtnText}>Join an organisation</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   if (loadingRequest) {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
 
   const banner = isRequestMode
-    ? { icon: 'paper-plane-outline', color: Brand.info, bg: Brand.infoSoft, text: !myOrgId
-      ? 'You are an external user, so your request will be reviewed by the platform admins.'
-      : user?.department ? `Your request will be sent to the Head of ${user.department} at ${myOrgName}.` : 'Set your department in Account Settings so your request reaches the right Head.' }
+    ? { icon: 'paper-plane-outline', color: Brand.info, bg: Brand.infoSoft, text: user?.department ? `Your request will be sent to the Head of ${user.department} at ${myOrgName}.` : 'Set your department in Account Settings so your request reaches the right Head.' }
     : autoApprove
-      ? { icon: 'flash-outline', color: Brand.success, bg: Brand.successSoft, text: myOrgId ? `As the Organisation Admin, your ${myOrgName} event goes live immediately.` : 'As a System Admin, your platform event goes live immediately.' }
+      ? { icon: 'flash-outline', color: Brand.success, bg: Brand.successSoft, text: myOrgId ? `As the Organisation Admin, you choose who can see this event when you publish it.` : 'As a System Admin, your platform event goes live immediately for everyone.' }
       : myOrgId
-        ? { icon: 'time-outline', color: Brand.warning, bg: Brand.warningSoft, text: `Your event will be reviewed by the Organisation Admin of ${myOrgName} before it goes live.` }
+        ? { icon: 'time-outline', color: Brand.warning, bg: Brand.warningSoft, text: `The Organisation Admin of ${myOrgName} will approve this event and decide whether it is for ${myOrgName} members only or for everyone.` }
         : { icon: 'time-outline', color: Brand.warning, bg: Brand.warningSoft, text: 'You are not linked to an organisation, so a System Admin will review this event.' };
 
   // Form completeness (required fields only).
@@ -339,27 +348,13 @@ const OrganizeEventScreen = () => {
   const progress = checks.filter(Boolean).length / checks.length;
 
   const reviewSteps = isRequestMode
-    ? (myOrgId
-      ? [
-        { icon: 'paper-plane', title: 'You send the request', desc: 'Your pitch, schedule and preferred audience' },
-        { icon: 'person-outline', title: `Head of ${user?.department || 'your department'}`, desc: `Reviews it and can turn it into an event (or your ${myOrgName} Org Admin can)` },
-        { icon: 'shield-checkmark-outline', title: `${myOrgName} Organisation Admin`, desc: 'Approves the event and decides who can see it' },
-        { icon: 'megaphone-outline', title: 'Event goes live', desc: 'Visible in Discover — you get notified in Event Requests' },
-      ]
-      : [
-        { icon: 'paper-plane', title: 'You send the request', desc: 'Your pitch and preferred schedule' },
-        { icon: 'shield-checkmark-outline', title: 'Platform admins', desc: 'A System Admin reviews it and can create the event' },
-        { icon: 'megaphone-outline', title: 'Event goes live', desc: 'Open to everyone in Discover' },
-      ])
+    ? [
+      { icon: 'paper-plane', title: 'You send the request', desc: 'Your pitch and preferred schedule' },
+      { icon: 'person-outline', title: `Head of ${user?.department || 'your department'}`, desc: 'Reviews it and creates the event' },
+      { icon: 'shield-checkmark-outline', title: `${myOrgName} Organisation Admin`, desc: `Approves the event — for ${myOrgName} members only, or for everyone` },
+      { icon: 'megaphone-outline', title: 'Event goes live', desc: 'It appears in Discover and people can register' },
+    ]
     : null;
-
-  const audienceLabel = isRequestMode
-    ? 'Who should this event be for?'
-    : autoApprove ? 'Who can see this event?' : 'Preferred audience';
-  const audienceHint = isRequestMode
-    ? 'A suggestion — the Organisation Admin makes the final call when approving.'
-    : autoApprove ? 'You can change this later from Manage Events.'
-      : isHead(role) ? `Your ${myOrgName} Organisation Admin confirms or changes this while approving.` : '';
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
@@ -499,20 +494,9 @@ const OrganizeEventScreen = () => {
             </View>
           </View>
 
-          {myOrgId ? (
-            <>
-              <Text style={styles.sectionLabel}>4 · AUDIENCE</Text>
-              <View style={styles.card}>
-                <Text style={styles.label}>{audienceLabel}</Text>
-                <AudiencePicker value={visibility} onChange={setVisibility} orgName={myOrgName} />
-                {audienceHint ? <Text style={[styles.hint, { marginTop: 10 }]}>{audienceHint}</Text> : null}
-              </View>
-            </>
-          ) : null}
-
           {isRequestMode && (
             <>
-              <Text style={styles.sectionLabel}>{myOrgId ? 5 : 4} · YOUR PITCH</Text>
+              <Text style={styles.sectionLabel}>4 · YOUR PITCH</Text>
               <View style={styles.card}>
                 <Field label="Why should this event happen?" placeholder="Who is it for, what will people gain, have you run something similar before…" value={motivation} max={600}
                   multiline inputStyle={styles.multilineSm} error={errors.motivation}
@@ -556,16 +540,17 @@ const styles = StyleSheet.create({
   counter: { fontSize: 11.5, color: Brand.placeholder, marginBottom: 8 },
   input: { backgroundColor: Brand.surfaceAlt, paddingHorizontal: 14, paddingVertical: 12, borderRadius: Radius.md, fontSize: 15.5, color: Brand.text, borderWidth: 1.5, borderColor: Brand.inputBorder },
   multiline: { minHeight: 110, textAlignVertical: 'top' },
+  blocked: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, backgroundColor: Brand.canvas },
+  blockedIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  blockedTitle: { fontSize: 20, fontWeight: '800', color: Brand.text, textAlign: 'center' },
+  blockedText: { fontSize: 14.5, color: Brand.textMuted, textAlign: 'center', lineHeight: 21, marginTop: 8 },
+  blockedBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 22, backgroundColor: Brand.primary, paddingHorizontal: 22, paddingVertical: 14, borderRadius: Radius.md },
+  blockedBtnText: { color: '#fff', fontWeight: '700', fontSize: 15.5 },
   multilineSm: { minHeight: 84, textAlignVertical: 'top' },
   progressWrap: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
   progressTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: Brand.surfaceAlt, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 3, backgroundColor: Brand.primary },
   progressText: { marginLeft: 10, fontSize: 12, fontWeight: '700', color: Brand.textSubtle, minWidth: 96, textAlign: 'right' },
-  audienceOption: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.border },
-  audienceActive: { borderColor: Brand.primary, backgroundColor: Brand.primarySoft },
-  audienceIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  audienceTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
-  audienceDesc: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 1 },
   pathRow: { flexDirection: 'row' },
   pathDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   pathLine: { width: 2, flex: 1, backgroundColor: Brand.primaryBorder, marginRight: 12, marginVertical: 2 },

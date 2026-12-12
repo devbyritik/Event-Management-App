@@ -17,7 +17,7 @@ import ChipSelect from '../components/ChipSelect';
 import RoleBadge from '../components/RoleBadge';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import OrgPicker from '../components/OrgPicker';
-import { VISIBILITY, visibilityLabel } from '../constants/eventMeta';
+import { VISIBILITY } from '../constants/eventMeta';
 import { formatDateTime } from '../constants/rewards';
 import {
   ROLES, ROLE_META, assignableRoles, canApproveEvent, canEditUserRole, canManageRoles, isSysAdmin, normalizeRole, orgOf,
@@ -148,11 +148,12 @@ function RoleDialog({ target, me, sysAdminCount, onClose }) {
 
 // ---------------- Approve sheet (choose the audience) ----------------
 function ApproveSheet({ event, me, onClose }) {
-  const [visibility, setVisibility] = useState(event.visibility === 'org' ? 'org' : 'public');
+  const [visibility, setVisibility] = useState(null); // the Org Admin must choose explicitly
   const [saving, setSaving] = useState(false);
   const orgName = event.orgName || 'this organisation';
 
   const approve = async () => {
+    if (!visibility) return;
     setSaving(true);
     try {
       await updateDoc(doc(db, 'events', event.id), {
@@ -178,11 +179,7 @@ function ApproveSheet({ event, me, onClose }) {
         <Text style={styles.sheetTitle}>Approve event</Text>
         <Text style={styles.sheetSub} numberOfLines={2}>{event.title} · by {event.organizerName}</Text>
         <Text style={styles.fieldLabel}>Who can see and join this event?</Text>
-        {event.visibility ? (
-          <Text style={[styles.userMeta, { marginBottom: 10, marginTop: -2 }]}>
-            Organiser suggested: {event.visibility === 'org' ? `only ${orgName} members` : 'everyone'}
-          </Text>
-        ) : null}
+        <Text style={[styles.userMeta, { marginBottom: 10, marginTop: -2 }]}>You can change this later from Manage Events.</Text>
         {['org', 'public'].map((key) => {
           const v = VISIBILITY[key];
           const active = visibility === key;
@@ -193,7 +190,7 @@ function ApproveSheet({ event, me, onClose }) {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.roleName}>{key === 'org' ? `Only ${orgName}` : 'All users'}</Text>
-                <Text style={styles.roleDesc}>{key === 'org' ? `Visible only to members of ${orgName}` : 'Every organisation and external users can see and join'}</Text>
+                <Text style={styles.roleDesc}>{key === 'org' ? `Only ${orgName} users and Heads can see and join` : 'Users of every organisation and external users can see and join'}</Text>
               </View>
               <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? Brand.primary : Brand.placeholder} />
             </TouchableOpacity>
@@ -203,7 +200,7 @@ function ApproveSheet({ event, me, onClose }) {
           <TouchableOpacity style={[styles.btn, styles.btnGhost]} onPress={onClose} disabled={saving}>
             <Text style={[styles.btnText, { color: Brand.textMuted }]}>Cancel</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.btn, { backgroundColor: Brand.success, flex: 1 }]} onPress={approve} disabled={saving}>
+          <TouchableOpacity style={[styles.btn, { backgroundColor: Brand.success, flex: 1 }, !visibility && { opacity: 0.45 }]} onPress={approve} disabled={saving || !visibility}>
             {saving ? <ActivityIndicator color="#fff" /> : (
               <>
                 <Ionicons name="checkmark" size={16} color="#fff" />
@@ -504,12 +501,7 @@ export default function AdminPanelScreen() {
         <Ionicons name="calendar-outline" size={15} color={Brand.textSubtle} />
         <Text style={styles.cardOrganizer}>{formatDateTime(item.startDate)}</Text>
       </View>
-      {item.orgId ? (
-        <View style={styles.organizerRow}>
-          <Ionicons name="eye-outline" size={15} color={Brand.textSubtle} />
-          <Text style={styles.cardOrganizer}>Suggested audience: {visibilityLabel(item)}</Text>
-        </View>
-      ) : null}
+
       {item.requestedByName ? (
         <View style={styles.organizerRow}>
           <Ionicons name="paper-plane-outline" size={15} color={Brand.textSubtle} />

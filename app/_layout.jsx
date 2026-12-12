@@ -98,6 +98,7 @@ function RootNavigator() {
           <Stack.Screen name="leaderboard" options={{ ...modalScreen, title: 'Leaderboard' }} />
           <Stack.Screen name="eventRequests" options={{ ...modalScreen, title: 'Event Requests' }} />
           <Stack.Screen name="manageEvents" options={{ ...modalScreen, title: 'Manage Events' }} />
+          <Stack.Screen name="joinOrganization" options={{ ...modalScreen, title: 'Join Organisation' }} />
           <Stack.Screen name="organizations" options={{ ...modalScreen, title: 'Organisations' }} />
           <Stack.Screen name="organization/[id]" options={{ ...HeaderOptions, title: 'Organisation' }} />
           <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />

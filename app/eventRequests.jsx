@@ -1,5 +1,6 @@
 // Event Requests
-//  - User:         "My Requests" — track status, cancel while pending, raise a new one.
+//  - User:         "My Requests" — track status, cancel while pending, raise a new one
+//                  (only users who belong to an organisation can raise requests).
 //  - Head:         review requests from their own department in their organisation.
 //  - Org Admin:    review requests from every department of their organisation.
 //  - System Admin: review requests from external users (no organisation).
@@ -150,7 +151,6 @@ export default function EventRequestsScreen() {
               <Text style={styles.detail}><Text style={styles.detailKey}>Ends: </Text>{formatDateTime(item.endDate)}</Text>
               {item.maxParticipants ? <Text style={styles.detail}><Text style={styles.detailKey}>Expected: </Text>{item.maxParticipants}</Text> : null}
               {item.category ? <Text style={styles.detail}><Text style={styles.detailKey}>Category: </Text>{item.category}</Text> : null}
-              {item.orgId ? <Text style={styles.detail}><Text style={styles.detailKey}>Audience: </Text>{item.audience === 'org' ? `Only ${item.orgName} members` : 'Everyone'}</Text> : null}
             </View>
             {item.motivation ? (
               <View style={{ marginTop: 10 }}>
@@ -255,9 +255,13 @@ export default function EventRequestsScreen() {
       )}
 
       {!reviewer && (
-        <TouchableOpacity style={styles.fab} onPress={() => router.push('/organizeEvent')} activeOpacity={0.85}>
-          <Ionicons name="add" size={22} color={Brand.onPrimary} />
-          <Text style={styles.fabText}>New Request</Text>
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => router.push(myOrg ? '/organizeEvent' : '/joinOrganization')}
+          activeOpacity={0.85}
+        >
+          <Ionicons name={myOrg ? 'add' : 'business-outline'} size={22} color={Brand.onPrimary} />
+          <Text style={styles.fabText}>{myOrg ? 'New Request' : 'Join organisation to request'}</Text>
         </TouchableOpacity>
       )}
 

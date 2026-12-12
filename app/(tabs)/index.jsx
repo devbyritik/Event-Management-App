@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Brand, DeepGradient, ImageScrimGradient, Radius, Shadow } from '../../constants/brand';
+import { canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { getMyRank } from '../../lib/leaderboard';
 import { db } from '../../firebaseConfig';
@@ -56,20 +57,32 @@ export default function HomeScreen() {
     const [countdown, setCountdown] = useState('');
     const [upNextTitle, setUpNextTitle] = useState('Up Next');
 
-    // useEffect for Featured Events (no change)
+    // Featured events: public ones from every organisation + featured events of MY
+    // organisation (which may be "members only"). Two queries so the security rules
+    // can verify each one.
+    const myOrgId = user?.orgId || '';
     useEffect(() => {
-         const eventsQuery = query(
-        collection(db, "events"), 
-        where("status", "==", "approved"), // Pehle check karo ki event approved hai
-        where("isFeatured", "==", true),   // Fir check karo ki woh featured hai
-        limit(5)
-    );
-        const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
-            setFeaturedEvents(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-            setLoadingFeatured(false);
-        });
-        return () => unsubscribe();
-    }, []);
+        const col = collection(db, 'events');
+        const sources = { public: [], mine: [] };
+        let waiting = myOrgId ? 2 : 1;
+        const done = () => { waiting -= 1; if (waiting <= 0) setLoadingFeatured(false); };
+        const listen = (key, q) => {
+            let first = true;
+            return onSnapshot(q, (snapshot) => {
+                sources[key] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+                const byId = new Map();
+                [...sources.mine, ...sources.public].forEach((e) => byId.set(e.id, e));
+                setFeaturedEvents([...byId.values()].slice(0, 5));
+                if (first) { first = false; done(); }
+            }, (error) => {
+                console.error(`Featured ${key} events error:`, error);
+                if (first) { first = false; done(); }
+            });
+        };
+        const unsubs = [listen('public', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('visibility', '==', 'public'), limit(5)))];
+        if (myOrgId) unsubs.push(listen('mine', query(col, where('status', '==', 'approved'), where('isFeatured', '==', true), where('orgId', '==', myOrgId), limit(5))));
+        return () => unsubs.forEach((u) => u());
+    }, [myOrgId]);
 
     // --- 2. MODIFIED useEffect FOR REGISTERED EVENTS & "UP NEXT" ---
     useEffect(() => {
@@ -280,7 +293,7 @@ export default function HomeScreen() {
                 <View style={styles.rankIcon}><Text style={{ fontSize: 22 }}>🏆</Text></View>
                 <View style={{ flex: 1 }}>
                     <Text style={styles.rankLabel}>YOUR RANK</Text>
-                    <Text style={styles.rankValue}>{rank ? `#${rank.rank}` : '—'} <Text style={styles.rankPts}>· {rank?.points ?? 0} pts</Text></Text>
+                    <Text style={styles.rankValue}>{rank?.rank ? `#${rank.rank}` : 'Not ranked yet'} <Text style={styles.rankPts}>· {rank?.points ?? 0} pts</Text></Text>
                 </View>
                 <Text style={styles.rankLink}>Leaderboard</Text>
                 <Ionicons name="chevron-forward" size={16} color={Brand.primary} />
@@ -298,7 +311,9 @@ export default function HomeScreen() {
                 <View style={styles.quickActionsContainer}>
                     {[
                         { href: '/events', icon: 'compass-outline', label: 'Discover', color: Brand.primary, bg: Brand.primarySoft },
-                        { href: '/organizeEvent', icon: 'add-circle-outline', label: 'Host Event', color: Brand.accent, bg: Brand.accentSoft },
+                        user?.orgId || canCreateEvents(user?.role)
+                            ? { href: '/organizeEvent', icon: 'add-circle-outline', label: canCreateEvents(user?.role) ? 'Host Event' : 'Request Event', color: Brand.accent, bg: Brand.accentSoft }
+                            : { href: '/joinOrganization', icon: 'business-outline', label: 'Join Org', color: Brand.accent, bg: Brand.accentSoft },
                         { href: '/myCertificates', icon: 'ribbon-outline', label: 'Certificates', color: Brand.success, bg: Brand.successSoft },
                         { href: '/createTeam', icon: 'people-outline', label: 'New Team', color: Brand.violet, bg: Brand.violetSoft },
                     ].map((a) => (

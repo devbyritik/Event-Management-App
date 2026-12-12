@@ -143,7 +143,7 @@ const ProfileScreen = () => {
           <TouchableOpacity style={styles.rankRow} onPress={() => router.push('/leaderboard')} activeOpacity={0.8}>
             <Ionicons name="trophy" size={18} color={Brand.heroAccent} />
             <Text style={styles.rankText}>
-              Rank <Text style={styles.rankStrong}>{rank ? `#${rank.rank}` : '—'}</Text>
+              {rank?.rank ? <>Rank <Text style={styles.rankStrong}>#{rank.rank}</Text></> : <Text style={styles.rankStrong}>Not ranked yet</Text>}
               {'  ·  '}
               <Text style={styles.rankStrong}>{rank?.points ?? 0}</Text> points
             </Text>
@@ -166,7 +166,11 @@ const ProfileScreen = () => {
               sub={isSysAdmin(user.role) ? 'From external users' : isOrgAdmin(user.role) ? `From all departments of ${user.orgName || 'your organisation'}` : `From ${user.department || 'your department'}`}
               onPress={() => router.push('/eventRequests')} />
           ) : (
-            <MenuItem icon="paper-plane-outline" color={Brand.info} bg={Brand.infoSoft} label="My Event Requests" sub={user.orgId ? 'Pitch an event to your Head' : 'Pitch an event to the platform admins'} onPress={() => router.push('/eventRequests')} />
+            user.orgId ? (
+              <MenuItem icon="paper-plane-outline" color={Brand.info} bg={Brand.infoSoft} label="My Event Requests" sub="Pitch an event to your Head" onPress={() => router.push('/eventRequests')} />
+            ) : (
+              <MenuItem icon="business-outline" color={Brand.info} bg={Brand.infoSoft} label="Join your organisation" sub="Needed to request events" onPress={() => router.push('/joinOrganization')} />
+            )
           )}
           {staff && (
             <MenuItem icon="construct-outline" label="Manage Events" sub="Publish results & certificates" onPress={() => router.push('/manageEvents')} />
@@ -180,7 +184,11 @@ const ProfileScreen = () => {
           {isOrgAdmin(user.role) && user.orgId ? (
             <MenuItem icon="business-outline" color={Brand.accentText} bg={Brand.accentSoft} label={user.orgName || 'My Organisation'} sub="Departments & staff" onPress={() => router.push(`/organization/${user.orgId}`)} />
           ) : null}
-          <MenuItem icon="add-circle-outline" color={Brand.success} bg={Brand.successSoft} label={staff ? 'Create Event' : 'Request an Event'} onPress={() => router.push('/organizeEvent')} last />
+          {(staff || user.orgId) ? (
+            <MenuItem icon="add-circle-outline" color={Brand.success} bg={Brand.successSoft} label={staff ? 'Create Event' : 'Request an Event'} onPress={() => router.push('/organizeEvent')} last />
+          ) : (
+            <MenuItem icon="compass-outline" color={Brand.success} bg={Brand.successSoft} label="Discover events" sub="Join public events of every organisation" onPress={() => router.push('/events')} last />
+          )}
         </View>
 
         <Text style={styles.menuHeading}>ACCOUNT</Text>

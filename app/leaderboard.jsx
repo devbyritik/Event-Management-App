@@ -50,11 +50,11 @@ export default function LeaderboardScreen() {
         <View style={styles.glow} />
         <Text style={styles.myLabel}>YOUR RANK</Text>
         <View style={styles.myRow}>
-          <Text style={styles.myRank}>{mine ? `#${mine.rank}` : '—'}</Text>
+          <Text style={[styles.myRank, !mine?.rank && { fontSize: 26 }]}>{mine?.rank ? `#${mine.rank}` : 'Unranked'}</Text>
           <View style={{ marginLeft: 14, flex: 1 }}>
             <Text style={styles.myPoints}>{mine?.points ?? 0} points</Text>
             <Text style={styles.mySub}>
-              {mine?.ranked ? `out of ${mine.total} ranked participants` : 'Join an event to get on the board!'}
+              {mine?.ranked ? `out of ${mine.total} ranked participant${mine.total === 1 ? '' : 's'}` : 'Join an event — you get points once its results are published'}
             </Text>
           </View>
         </View>
