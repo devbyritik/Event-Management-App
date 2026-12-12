@@ -11,7 +11,8 @@ import OrgPicker from '../components/OrgPicker';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { ROLES, ROLE_META, isOrgAdmin } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
-import { createStaffAccount, creatableRoles, loginEmailFor } from '../lib/createAccount';
+import { createStaffAccount, creatableRoles } from '../lib/createAccount';
+import { emailProblem, normalizeEmail } from '../lib/emailIndex';
 import { useOrganization } from '../lib/organizations';
 import { normalizeIndianMobile } from '../utils/phone';
 import { appAlert } from '../lib/dialog';
@@ -67,11 +68,8 @@ export default function CreateAccountScreen() {
   const validate = () => {
     const next = {};
     if (fullName.trim().length < 2) next.fullName = 'Enter the full name';
-    const id = instituteId.trim();
-    if (!id) next.instituteId = 'Enter an Institute ID or email';
-    else if (id.includes('@') ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(id) : !/^[A-Za-z0-9._-]+$/.test(id)) {
-      next.instituteId = 'Use letters, numbers, dot, dash or underscore — or a valid email';
-    }
+    const emailError = emailProblem(instituteId);
+    if (emailError) next.instituteId = emailError;
     if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
     if (!org.orgId) next.org = 'Choose the organisation';
     if (role === ROLES.HEAD && !department) next.department = 'A Department Head needs a department';
@@ -88,14 +86,14 @@ export default function CreateAccountScreen() {
         actor: user, fullName, instituteId, phoneNumber, department, role, password,
         orgId: org.orgId, orgName: orgDoc?.name || org.orgName,
       });
-      setCreated({ name: fullName.trim(), loginId: instituteId.trim(), email, role, password, orgName: orgDoc?.name || org.orgName });
+      setCreated({ name: fullName.trim(), loginId: email, email, role, password, orgName: orgDoc?.name || org.orgName });
     } catch (e) {
-      console.error('Create account error:', e);
-      if (e.code === 'auth/email-already-in-use') setErrors({ instituteId: 'An account with this Institute ID / email already exists' });
+      if (e.code === 'auth/email-already-in-use') setErrors({ instituteId: 'An account with this email already exists' });
+      else if (e.code === 'auth/invalid-email') setErrors({ instituteId: 'Enter a valid email address, e.g. name@gmail.com' });
       else if (e.code === 'app/phone-in-use') setErrors({ phoneNumber: e.message });
       else if (e.code === 'auth/weak-password') setErrors({ password: 'Password is too weak' });
       else if (e.code === 'auth/network-request-failed') appAlert('No connection', 'Check your internet and try again.');
-      else appAlert('Could not create account', e.message);
+      else appAlert('Could not create account', e.code?.startsWith('auth/') ? 'Something went wrong. Please try again.' : e.message);
     } finally {
       setSaving(false);
     }
@@ -110,7 +108,7 @@ export default function CreateAccountScreen() {
   // ---------- Success view ----------
   if (created) {
     const m = ROLE_META[created.role];
-    const shareText = `Your HeckFest ${m.label} account for ${created.orgName} is ready.\n\nLogin ID: ${created.loginId}\nPassword: ${created.password}\n\nPlease keep this private.`;
+    const shareText = `Your HeckFest ${m.label} account for ${created.orgName} is ready.\n\nLogin ID: ${created.loginId}\nPassword: ${created.password}\n\nA verification link was also sent to ${created.loginId}. Please keep this password private.`;
     return (
       <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -182,9 +180,10 @@ export default function CreateAccountScreen() {
             <AuthInput label="Full name" placeholder="e.g. Dr. Priya Mehta" autoCapitalize="words" value={fullName}
               onChangeText={(t) => { setFullName(t); clear('fullName'); }} error={errors.fullName}
               returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => idRef.current?.focus()} />
-            <AuthInput ref={idRef} label="Login ID (Institute ID or email)" placeholder="e.g. HOD-CSE or name@college.edu" autoCapitalize="none" autoCorrect={false}
+            <AuthInput ref={idRef} label="Email address (login ID)" placeholder="e.g. name@gmail.com" autoCapitalize="none" autoCorrect={false}
+              keyboardType="email-address" autoComplete="email" textContentType="emailAddress"
               value={instituteId} onChangeText={(t) => { setInstituteId(t); clear('instituteId'); }} error={errors.instituteId}
-              hint={instituteId.trim() ? `They will log in with: ${instituteId.trim()}` : undefined}
+              hint="Use their real inbox. We'll also email them a link to verify it."
               returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => phoneRef.current?.focus()} />
             <AuthInput ref={phoneRef} label="Phone number" placeholder="98765 43210" keyboardType="phone-pad" maxLength={16}
               value={phoneNumber} onChangeText={(t) => { setPhoneNumber(t); clear('phoneNumber'); }} error={errors.phoneNumber}
@@ -223,7 +222,7 @@ export default function CreateAccountScreen() {
               </>
             )}
           </TouchableOpacity>
-          <Text style={styles.footNote}>Login email will be {instituteId.trim() ? loginEmailFor(instituteId.trim()) : '—'}</Text>
+          <Text style={styles.footNote}>They will log in with {instituteId.trim() ? normalizeEmail(instituteId) : 'their email'}.</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

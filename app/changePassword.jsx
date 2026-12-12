@@ -68,7 +68,6 @@ export default function ChangePasswordScreen() {
       appAlert('Password changed', 'Use your new password the next time you log in.');
       router.back();
     } catch (error) {
-      console.error('Change password error:', error);
       switch (error.code) {
         case 'auth/wrong-password':
         case 'auth/invalid-credential':
@@ -88,7 +87,7 @@ export default function ChangePasswordScreen() {
           appAlert('Please log in again', 'For security, log out and log back in, then change your password.');
           break;
         default:
-          appAlert('Could not change password', error.message);
+          appAlert('Could not change password', 'Something went wrong. Please try again in a moment.');
       }
     } finally {
       setSaving(false);

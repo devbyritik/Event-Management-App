@@ -2,13 +2,28 @@ import { Link, useRouter } from 'expo-router';
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import AuthInput from '../../components/auth/AuthInput';
 import AuthLayout from '../../components/auth/AuthLayout';
 import GradientButton from '../../components/auth/GradientButton';
 import { Brand } from '../../constants/brand';
 import { auth } from '../../firebaseConfig';
 import { appAlert } from '../../lib/dialog';
+import { emailHasAccount, isValidEmail, normalizeEmail } from '../../lib/emailIndex';
+
+// Friendly, generic messages for sign-in problems. Never shows Firebase's raw error text,
+// and never says whether the ID or the password was the wrong part.
+const loginErrorMessage = (code) => {
+  switch (code) {
+    case 'auth/too-many-requests':
+      return { title: 'Too many attempts', message: 'For your security, sign-in is paused for a few minutes. Please try again later or reset your password.' };
+    case 'auth/network-request-failed':
+      return { title: 'No internet connection', message: 'Check your network connection and try again.' };
+    case 'auth/user-disabled':
+      return { title: 'Account disabled', message: 'This account has been disabled. Please contact your organisation admin.' };
+    default: // wrong password, unknown user, invalid email / credential, etc.
+      return { title: 'Login failed', message: 'The Institute ID / email or password you entered is incorrect. Please check and try again.' };
+  }
+};
 
 // Accept either a full email (e.g. sysadmin@gmail.com) or an Institute ID
 const toEmail = (id) => (id.includes('@') ? id : `${id}@techfest.app`);
@@ -20,13 +35,11 @@ export default function LoginScreen() {
   const [instituteId, setInstituteId] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
-  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
 
   const clearError = (field) => {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
-    if (formError) setFormError('');
   };
 
   // --- Login ---
@@ -39,72 +52,88 @@ export default function LoginScreen() {
     if (Object.keys(next).length) return;
 
     setLoading(true);
-    setFormError('');
     try {
       await signInWithEmailAndPassword(auth, toEmail(id), password);
       router.replace('/(tabs)');
     } catch (error) {
-      console.error('Login error:', error);
-      if (error.code === 'auth/too-many-requests') {
-        setFormError('Too many failed attempts. Please wait a few minutes and try again.');
-      } else if (error.code === 'auth/network-request-failed') {
-        setFormError('No internet connection. Check your network and try again.');
-      } else {
-        setFormError('Incorrect Institute ID / email or password.');
-      }
+      // Expected for wrong credentials — show a friendly dialog, don't log it as an app error.
+      const { title, message } = loginErrorMessage(error?.code);
+      appAlert(title, message, [{ text: 'Try again' }], { type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
   // --- Forgot password ---
-  // Only works for accounts with a real email inbox. Institute-ID accounts use a
-  // made-up "@techfest.app" address that can't receive mail, so send them to an admin.
+  // 1. It must be a real email inbox (Institute-ID accounts use a made-up address).
+  // 2. An account must exist for it in HeckFest.
+  // 3. Then Firebase emails a reset link. The link opens Firebase's secure reset page; once the
+  //    new password is saved the old one stops working, and phones still signed in with the
+  //    old password are logged out (see context/Authcontext.jsx).
   const handleForgotPassword = async () => {
     const id = instituteId.trim();
     if (!id) {
       setErrors({ instituteId: 'Enter your email here first, then tap "Forgot password?"' });
       return;
     }
-    const email = toEmail(id);
-    if (email.toLowerCase().endsWith('@techfest.app')) {
+    if (!id.includes('@') || normalizeEmail(id).endsWith('@techfest.app')) {
       appAlert(
-        'Contact an admin',
-        "Accounts created with an Institute ID don't have a real email inbox, so we can't send a reset link. Please ask an event admin to reset your account."
+        'Reset not available',
+        "Accounts that log in with an Institute ID don't have an email inbox, so a reset link can't be sent. Please ask your organisation admin to reset your password.",
+        [{ text: 'OK' }],
+        { type: 'info' }
       );
       return;
     }
+    if (!isValidEmail(id)) {
+      setErrors({ instituteId: 'Please enter a valid email address' });
+      return;
+    }
+    const email = normalizeEmail(id);
 
     setResetting(true);
     try {
+      if (!(await emailHasAccount(email))) {
+        appAlert(
+          'No account found',
+          `We couldn't find a HeckFest account for ${email}. Check the spelling, or create a new account.`,
+          [{ text: 'OK' }],
+          { type: 'warning' }
+        );
+        return;
+      }
       await sendPasswordResetEmail(auth, email);
+      appAlert(
+        'Reset link sent',
+        `We've sent a password reset link to ${email}.\n\nOpen it, choose a new password, then come back and log in with the new password. The link expires in about an hour — check your spam folder if you don't see it.`,
+        [{ text: 'OK' }],
+        { type: 'success' }
+      );
     } catch (error) {
-      if (error.code === 'auth/invalid-email') {
-        setErrors({ instituteId: 'Please enter a valid email address' });
-        return;
+      switch (error?.code) {
+        case 'auth/too-many-requests':
+          appAlert('Too many requests', 'Please wait a few minutes before asking for another link.', [{ text: 'OK' }], { type: 'warning' });
+          break;
+        case 'auth/network-request-failed':
+        case 'unavailable':
+          appAlert('No internet connection', 'Check your network connection and try again.', [{ text: 'OK' }], { type: 'error' });
+          break;
+        case 'auth/user-not-found':
+          appAlert('No account found', `We couldn't find a HeckFest account for ${email}.`, [{ text: 'OK' }], { type: 'warning' });
+          break;
+        default:
+          appAlert('Could not send link', 'Something went wrong. Please try again in a moment.', [{ text: 'OK' }], { type: 'error' });
       }
-      if (error.code === 'auth/too-many-requests') {
-        appAlert('Too many requests', 'Please wait a few minutes before trying again.');
-        return;
-      }
-      if (error.code === 'auth/network-request-failed') {
-        appAlert('Network error', 'Check your internet connection and try again.');
-        return;
-      }
-      // Other errors (e.g. user-not-found) fall through to the generic message
-      // so we don't reveal which emails have accounts.
-      console.error('Password reset error:', error);
     } finally {
       setResetting(false);
     }
-    appAlert('Check your email', `If an account exists for ${email}, a password reset link has been sent. Check your inbox and spam folder.`);
   };
 
   return (
     <AuthLayout heading="Welcome back" subheading="Log in to continue to HeckFest.">
       <AuthInput
-        label="Institute ID or email"
-        placeholder="e.g. 23128410036"
+        label="Email or Institute ID"
+        placeholder="e.g. name@gmail.com"
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="username"
@@ -136,12 +165,6 @@ export default function LoginScreen() {
         <Text style={styles.forgotText}>{resetting ? 'Sending link…' : 'Forgot password?'}</Text>
       </Pressable>
 
-      {formError ? (
-        <Animated.View entering={FadeIn.duration(200)} style={styles.formError}>
-          <Text style={styles.formErrorText}>{formError}</Text>
-        </Animated.View>
-      ) : null}
-
       <GradientButton title="Log in" onPress={handleLogin} loading={loading} />
 
       <View style={styles.footer}>
@@ -159,16 +182,6 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   forgot: { alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 16 },
   forgotText: { color: Brand.primary, fontSize: 13.5, fontWeight: '600' },
-  formError: {
-    backgroundColor: Brand.errorBg,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Brand.errorSoft,
-  },
-  formErrorText: { color: Brand.error, fontSize: 13.5 },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 28, flexWrap: 'wrap' },
   footerText: { color: Brand.textMuted, fontSize: 14 },
   footerLink: { color: Brand.primary, fontSize: 14, fontWeight: '700' },

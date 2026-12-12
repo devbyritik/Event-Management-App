@@ -1,5 +1,5 @@
 import { Link, useRouter } from 'expo-router';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -13,6 +13,7 @@ import { Brand } from '../../constants/brand';
 import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
 import { normalizeIndianMobile } from '../../utils/phone';
+import { emailProblem, normalizeEmail } from '../../lib/emailIndex';
 
 // 0-4 score used for the strength meter
 const passwordScore = (pw) => {
@@ -50,7 +51,7 @@ const StrengthMeter = ({ password }) => {
 
 export default function SignUpScreen() {
   const router = useRouter();
-  const { refreshUserData } = useAuth();
+  const { refreshUserData, startSignupVerification } = useAuth();
   const idRef = useRef(null);
   const phoneRef = useRef(null);
   const passwordRef = useRef(null);
@@ -76,9 +77,8 @@ export default function SignUpScreen() {
   const validate = () => {
     const next = {};
     if (fullName.trim().length < 2) next.fullName = 'Enter your full name';
-    const id = instituteId.trim();
-    if (!id) next.instituteId = 'Enter your Institute ID';
-    else if (!/^[A-Za-z0-9._-]+$/.test(id)) next.instituteId = 'Use only letters, numbers, dot, dash or underscore';
+    const emailError = emailProblem(instituteId);
+    if (emailError) next.instituteId = emailError;
     if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
     if (!org.chosen) next.org = 'Choose your organisation, or External / Independent';
     else if (org.orgId && !department) next.department = 'Choose your department';
@@ -95,9 +95,12 @@ export default function SignUpScreen() {
     setLoading(true);
     setFormError('');
     try {
-      const id = instituteId.trim();
-      const email = `${id}@techfest.app`;
+      // The login ID is the user's real email; right after sign-up they verify it
+      // (the Verify Email screen) before entering the app.
+      const email = normalizeEmail(instituteId);
       const { user } = await createUserWithEmailAndPassword(auth, email, password);
+      startSignupVerification(user.uid);
+      await sendEmailVerification(user).catch((e) => console.warn('Verification email failed:', e?.code));
 
       // Everyone signs up as a normal user. Admins are promoted by an existing admin
       // (Admin Panel > Manage Admins) or in the Firebase console. Firestore rules
@@ -105,8 +108,9 @@ export default function SignUpScreen() {
       await setDoc(doc(db, 'users', user.uid), {
         uid: user.uid,
         fullName: fullName.trim(),
-        instituteId: id,
+        instituteId: '',
         email,
+        requiresEmailVerification: true,
         phoneNumber: normalizeIndianMobile(phoneNumber),
         orgId: org.orgId,
         orgName: org.orgId ? org.orgName : '',
@@ -115,17 +119,19 @@ export default function SignUpScreen() {
       });
 
       await refreshUserData();
-      router.replace('/(tabs)');
+      router.replace('/verifyEmail');
     } catch (error) {
       if (error.code === 'auth/email-already-in-use') {
-        setErrors({ instituteId: 'An account with this Institute ID already exists. Please log in.' });
+        setErrors({ instituteId: 'An account with this email already exists. Please log in.' });
+      } else if (error.code === 'auth/invalid-email') {
+        setErrors({ instituteId: 'Enter a valid email address, e.g. name@gmail.com' });
       } else if (error.code === 'auth/network-request-failed') {
         setFormError('No internet connection. Check your network and try again.');
       } else if (error.code === 'auth/weak-password') {
         setErrors({ password: 'Password is too weak. Use at least 6 characters.' });
       } else {
-        console.error('Sign up error:', error);
-        setFormError(error.message || 'Sign up failed. Please try again.');
+        // Never show Firebase's raw error text to the user.
+        setFormError('We couldn\'t create your account right now. Please check your details and try again.');
       }
     } finally {
       setLoading(false);
@@ -149,10 +155,14 @@ export default function SignUpScreen() {
       />
       <AuthInput
         ref={idRef}
-        label="Institute ID"
-        placeholder="e.g. 23128410036"
+        label="Email address"
+        placeholder="e.g. name@gmail.com"
         autoCapitalize="none"
         autoCorrect={false}
+        keyboardType="email-address"
+        autoComplete="email"
+        textContentType="emailAddress"
+        hint="Use a real inbox. We'll send a link to verify it."
         returnKeyType="next"
         value={instituteId}
         onChangeText={update(setInstituteId, 'instituteId')}

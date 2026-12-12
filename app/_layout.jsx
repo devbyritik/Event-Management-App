@@ -60,7 +60,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { user, loading } = useAuth();
+  const { user, loading, needsEmailVerification } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const [splashDone, setSplashDone] = useState(false);
@@ -77,7 +77,9 @@ function RootNavigator() {
     // auth.currentUser is set as soon as sign-in succeeds, even before the
     // profile listener has delivered `user` — checking both avoids a false redirect.
     if (!user && !auth.currentUser && !inAuthGroup) router.replace('/login');
-  }, [ready, user, segments, router]);
+    // Signed in but the email isn't verified yet → the verification screen only.
+    else if (user && needsEmailVerification && segments[0] !== 'verifyEmail') router.replace('/verifyEmail');
+  }, [ready, user, segments, router, needsEmailVerification]);
 
   const finishSplash = useCallback(() => setSplashDone(true), []);
 
@@ -88,6 +90,7 @@ function RootNavigator() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+          <Stack.Screen name="verifyEmail" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="createTeam" options={{ ...modalScreen, title: 'Create a New Team' }} />
           <Stack.Screen name="myTeams" options={{ ...modalScreen, title: 'My Teams' }} />
           <Stack.Screen name="myCertificates" options={{ ...modalScreen, title: 'My Certificates' }} />
