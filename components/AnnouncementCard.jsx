@@ -2,11 +2,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand, Radius, Shadow } from '../constants/brand';
-import { audienceLabel, timeAgo } from '../lib/announcements';
+import { audienceIcon, audienceLabel, timeAgo } from '../lib/announcements';
 
 // Look of each kind of item. Automatic items have `auto: true` and a `kind`;
 // the posted "Results are out" announcement has type 'results'.
-const KIND = {
+export const KIND = {
   starting: { icon: 'alarm', color: Brand.accentText, bg: Brand.accentSoft, tag: 'STARTING SOON', tagColor: Brand.accentText },
   live: { icon: 'radio', color: Brand.success, bg: Brand.successSoft, tag: 'LIVE', tagColor: Brand.success },
   results: { icon: 'trophy', color: '#B7791F', bg: '#FEF3C7', tag: 'RESULTS', tagColor: '#B7791F' },
@@ -14,7 +14,7 @@ const KIND = {
   normal: { icon: 'megaphone', color: Brand.primary, bg: Brand.primarySoft, tag: null },
 };
 
-const kindOf = (item) => {
+export const kindOf = (item) => {
   if (item.auto) return item.kind;
   if (item.type === 'results') return 'results';
   return item.priority === 'important' ? 'important' : 'normal';
@@ -45,24 +45,20 @@ export default function AnnouncementCard({ item, now, compact = false, unread = 
         )}
         <View style={styles.metaRow}>
           {item.auto ? (
-            <>
-              <Text style={styles.meta} numberOfLines={1}>
-                {item.kind === 'results' ? timeAgo(item.createdAt, now) : 'Automatic reminder'}
-              </Text>
-              <View style={styles.scopePill}>
-                <Ionicons name="person-outline" size={11} color={Brand.textSubtle} />
-                <Text style={styles.scopeText} numberOfLines={1}>Just for you</Text>
-              </View>
-            </>
+            <Text style={styles.meta} numberOfLines={1}>
+              {item.kind === 'results' ? timeAgo(item.createdAt, now) : 'Reminder'}
+            </Text>
           ) : (
             <>
               <Text style={styles.meta} numberOfLines={1}>
-                {item.type === 'results' ? 'Automatic' : (item.authorName || 'Staff')} · {timeAgo(item.createdAt, now)}
+                {item.type === 'results' ? timeAgo(item.createdAt, now) : `${item.authorName || 'Staff'} · ${timeAgo(item.createdAt, now)}`}
               </Text>
-              <View style={styles.scopePill}>
-                <Ionicons name={item.scope === 'public' ? 'globe-outline' : 'business-outline'} size={11} color={Brand.textSubtle} />
-                <Text style={styles.scopeText} numberOfLines={1}>{audienceLabel(item)}</Text>
-              </View>
+              {item.type !== 'results' && (
+                <View style={styles.scopePill}>
+                  <Ionicons name={audienceIcon(item)} size={11} color={Brand.textSubtle} />
+                  <Text style={styles.scopeText} numberOfLines={1}>{audienceLabel(item)}</Text>
+                </View>
+              )}
             </>
           )}
         </View>

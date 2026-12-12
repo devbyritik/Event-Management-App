@@ -6,14 +6,16 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AnnouncementCard from '../components/AnnouncementCard';
+import AnnouncementDetail from '../components/AnnouncementDetail';
+import AnnouncementRow from '../components/AnnouncementRow';
+import OrgPicker from '../components/OrgPicker';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import useNow from '../hooks/useNow';
 import {
-  ANNOUNCEMENT_LIMITS, audienceOptions, canDeleteAnnouncement, canPostAnnouncements,
+  ANNOUNCEMENT_LIMITS, audienceFields, audienceOptions, canDeleteAnnouncement, canPostAnnouncements,
   deleteAnnouncement,
 } from '../lib/announcements';
 import { useAnnouncementFeed } from '../lib/announcementFeed';
@@ -25,23 +27,28 @@ function Composer({ visible, onClose, user }) {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [important, setImportant] = useState(false);
-  const [scope, setScope] = useState(options[0]?.key || 'public');
+  const [audience, setAudience] = useState(options[0]?.key || 'public');
+  const [org, setOrg] = useState({ orgId: '', orgName: '' }); // System Admin's chosen organisation
   const [saving, setSaving] = useState(false);
+  const chosen = options.find((o) => o.key === audience);
 
-  const reset = () => { setTitle(''); setMessage(''); setImportant(false); setScope(options[0]?.key || 'public'); };
+  const reset = () => { setTitle(''); setMessage(''); setImportant(false); setAudience(options[0]?.key || 'public'); setOrg({ orgId: '', orgName: '' }); };
 
   const submit = async () => {
     const t = title.trim();
     const m = message.trim();
     if (!t) return appAlert('Add a title', 'Please write a short title for the announcement.');
-    if (!options.some((o) => o.key === scope)) return appAlert('Choose who sees it', 'Please select an audience.');
+    if (!chosen) return appAlert('Choose who sees it', 'Please select an audience.');
+    if (chosen.needsOrg && !org.orgId) return appAlert('Choose an organisation', 'Select the organisation this announcement is for.');
+    const target = audienceFields(user, audience, org);
+    if (!target?.scope || /:$/.test(target.scope)) return appAlert('Choose who sees it', 'Please select an audience.');
     setSaving(true);
     try {
       await addDoc(collection(db, 'announcements'), {
         title: t,
         message: m,
         priority: important ? 'important' : 'normal',
-        scope,
+        ...target,
         orgId: user.orgId || '',
         orgName: user.orgName || '',
         authorId: user.uid,
@@ -98,17 +105,34 @@ function Composer({ visible, onClose, user }) {
             <Text style={styles.counter}>{message.length}/{ANNOUNCEMENT_LIMITS.message}</Text>
 
             <Text style={styles.label}>Who should see it?</Text>
-            <View style={styles.audienceRow}>
+            <View style={styles.audienceList}>
               {options.map((o) => {
-                const active = scope === o.key;
+                const active = audience === o.key;
                 return (
-                  <TouchableOpacity key={o.key} style={[styles.audience, active && styles.audienceActive]} onPress={() => setScope(o.key)}>
-                    <Ionicons name={o.icon} size={16} color={active ? Brand.onPrimary : Brand.primary} />
-                    <Text style={[styles.audienceText, active && { color: Brand.onPrimary }]} numberOfLines={1}>{o.label}</Text>
+                  <TouchableOpacity key={o.key} style={[styles.audienceOption, active && styles.audienceOptionActive]} onPress={() => setAudience(o.key)} activeOpacity={0.8}>
+                    <View style={[styles.audienceIcon, active && { backgroundColor: Brand.primary }]}>
+                      <Ionicons name={o.icon} size={16} color={active ? Brand.onPrimary : Brand.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.audienceTitle, active && { color: Brand.primary }]} numberOfLines={1}>{o.label}</Text>
+                      <Text style={styles.audienceHint} numberOfLines={2}>{o.hint}</Text>
+                    </View>
+                    <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? Brand.primary : Brand.placeholder} />
                   </TouchableOpacity>
                 );
               })}
             </View>
+            {chosen?.needsOrg && (
+              <View style={{ marginTop: 12 }}>
+                <OrgPicker
+                  value={org}
+                  onChange={(v) => setOrg({ orgId: v.orgId, orgName: v.orgName })}
+                  allowExternal={false}
+                  label="Organisation"
+                  placeholder="Choose the organisation"
+                />
+              </View>
+            )}
 
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
@@ -148,15 +172,22 @@ export default function AnnouncementsScreen() {
   const [composerOpen, setComposerOpen] = useState(canPost && compose === '1');
   const { isUnread, markRead, markAllRead } = useReadState(user?.uid);
   const [filter, setFilter] = useState('all');
+  const [openId, setOpenId] = useState(null);
+  const opened = openId ? items.find((a) => a.id === openId) || null : null; // closes itself if deleted
 
   const unreadItems = items.filter((a) => isUnread(a, now));
   const unreadCount = unreadItems.length;
   const shown = filter === 'unread' ? unreadItems : items;
   const feedIds = items.map((a) => a.id);
 
-  // Tapping an item marks it read, then opens what it is about (if anything).
+  // Tapping a row opens the full announcement and marks it read.
   const openItem = (item) => {
     markRead(item.id, feedIds);
+    setOpenId(item.id);
+  };
+  // From the detail sheet: go to what the announcement is about.
+  const openTarget = (item) => {
+    setOpenId(null);
     if (item.openCertificates) router.push('/myCertificates');
     else if (item.eventId) router.push(`/event/${item.eventId}`);
   };
@@ -172,7 +203,7 @@ export default function AnnouncementsScreen() {
     appAlert('Delete announcement?', `"${a.title}" will be removed for everyone.`, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive', onPress: () => deleteAnnouncement(a.id).catch((e) => {
+        text: 'Delete', style: 'destructive', onPress: () => deleteAnnouncement(a.id).then(() => setOpenId(null)).catch((e) => {
           console.error('Delete announcement failed:', e);
           appAlert('Error', 'Could not delete the announcement.');
         }),
@@ -216,13 +247,7 @@ export default function AnnouncementsScreen() {
             </View>
           ) : null}
           renderItem={({ item }) => (
-            <AnnouncementCard
-              item={item}
-              now={now}
-              unread={isUnread(item, now)}
-              onPress={() => openItem(item)}
-              onDelete={!item.auto && canDeleteAnnouncement(user, item) ? () => confirmDelete(item) : undefined}
-            />
+            <AnnouncementRow item={item} now={now} unread={isUnread(item, now)} onPress={() => openItem(item)} />
           )}
           ListEmptyComponent={filter === 'unread' && items.length > 0 ? (
             <View style={styles.centered}>
@@ -252,6 +277,13 @@ export default function AnnouncementsScreen() {
           <Text style={styles.fabText}>Announce</Text>
         </TouchableOpacity>
       )}
+
+      <AnnouncementDetail
+        item={opened}
+        onClose={() => setOpenId(null)}
+        onOpenTarget={() => openTarget(opened)}
+        onDelete={opened && !opened.auto && canDeleteAnnouncement(user, opened) ? () => confirmDelete(opened) : undefined}
+      />
 
       {canPost && <Composer visible={composerOpen} onClose={() => setComposerOpen(false)} user={user} />}
     </SafeAreaView>
@@ -297,14 +329,15 @@ const styles = StyleSheet.create({
   },
   textArea: { minHeight: 110 },
   counter: { alignSelf: 'flex-end', fontSize: 11.5, color: Brand.placeholder, marginTop: 4 },
-  audienceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  audience: {
-    flexDirection: 'row', alignItems: 'center', maxWidth: '100%',
-    paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.pill,
-    borderWidth: 1.5, borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft,
+  audienceList: { gap: 8 },
+  audienceOption: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12,
+    borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.border, backgroundColor: Brand.surface,
   },
-  audienceActive: { backgroundColor: Brand.primary, borderColor: Brand.primary },
-  audienceText: { marginLeft: 6, fontWeight: '700', color: Brand.primary, fontSize: 14, flexShrink: 1 },
+  audienceOptionActive: { borderColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  audienceIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primarySoft },
+  audienceTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
+  audienceHint: { fontSize: 12, color: Brand.textSubtle, marginTop: 2 },
   switchRow: {
     flexDirection: 'row', alignItems: 'center', marginTop: 16, padding: 14,
     borderRadius: Radius.md, backgroundColor: Brand.surfaceAlt,
