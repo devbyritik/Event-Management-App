@@ -10,6 +10,15 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
 
+// Indian mobile number: exactly 10 digits, starting with 6, 7, 8 or 9.
+const MOBILE_RE = /^[6-9]\d{9}$/;
+const contactError = (contact) => {
+  if (!contact) return 'Enter a 10-digit mobile number';
+  if (contact.length < 10) return `Enter all 10 digits (${contact.length}/10)`;
+  if (!MOBILE_RE.test(contact)) return 'Mobile numbers start with 6, 7, 8 or 9';
+  return null;
+};
+
 const CreateTeamScreen = () => {
   const { user } = useAuth(); // Get the currently logged-in user
   const router = useRouter();
@@ -17,6 +26,7 @@ const CreateTeamScreen = () => {
   const [teamName, setTeamName] = useState('');
   const [members, setMembers] = useState([{ name: '', contact: '' }]);
   const [loading, setLoading] = useState(false);
+  const [showErrors, setShowErrors] = useState(false); // highlight problems after the first Save
 
   // --- Function to add a new member input field ---
   const addMember = () => {
@@ -32,10 +42,17 @@ const CreateTeamScreen = () => {
 
   // --- Function to update a member's details ---
   const handleMemberChange = (text, index, field) => {
-    const newMembers = [...members];
-    newMembers[index][field] = text;
-    setMembers(newMembers);
+    // Contact: digits only. The field itself (maxLength) stops input at 10 characters.
+    const value = field === 'contact' ? text.replace(/\D/g, '') : text;
+    setMembers((prev) => prev.map((m, i) => (i === index ? { ...m, [field]: value } : m)));
   };
+
+  // Problems per member: { name, contact } messages (null = fine).
+  const memberErrors = members.map((m, i) => {
+    let contact = contactError(m.contact);
+    if (!contact && members.findIndex((x) => x.contact === m.contact) !== i) contact = 'This number is already used by another member';
+    return { name: m.name.trim() ? null : 'Enter the member\'s name', contact };
+  });
 
   // --- Function to save the team to Firebase ---
   const handleSaveTeam = async () => {
@@ -43,8 +60,14 @@ const CreateTeamScreen = () => {
       appAlert("Error", "Please enter a team name.");
       return;
     }
-    if (members.some(m => !m.name.trim() || !m.contact.trim())) {
-      appAlert("Error", "Please fill in all details for every member.");
+    const firstBad = memberErrors.findIndex((e) => e.name || e.contact);
+    if (firstBad !== -1) {
+      setShowErrors(true);
+      const e = memberErrors[firstBad];
+      appAlert(
+        e.contact && !e.name ? 'Check the mobile number' : 'Complete member details',
+        `Member ${firstBad + 1}: ${e.name || e.contact}.`
+      );
       return;
     }
     if (!user) {
@@ -57,7 +80,7 @@ const CreateTeamScreen = () => {
       // Add a new document with a generated ID to the "teams" collection.
       await addDoc(collection(db, "teams"), {
         teamName: teamName.trim(),
-        members: members,
+        members: members.map((m) => ({ name: m.name.trim(), contact: m.contact })),
         leaderId: user.uid, // Link the team to the user who created it
         leaderName: user.fullName,
         createdAt: serverTimestamp(),
@@ -110,7 +133,7 @@ const CreateTeamScreen = () => {
               </View>
               <Text style={styles.memberTitle}>Member {index + 1}</Text>
             </View>
-            <View style={styles.memberInputRow}>
+            <View style={[styles.memberInputRow, showErrors && memberErrors[index].name && styles.inputRowError]}>
               <Ionicons name="person-outline" size={18} color={Brand.textSubtle} style={styles.icon} />
               <TextInput
                 style={styles.memberInput}
@@ -121,18 +144,26 @@ const CreateTeamScreen = () => {
                 onChangeText={(text) => handleMemberChange(text, index, 'name')}
               />
             </View>
-            <View style={[styles.memberInputRow, { marginBottom: 0 }]}>
+            {showErrors && memberErrors[index].name ? <Text style={styles.fieldError}>{memberErrors[index].name}</Text> : null}
+            <View style={[styles.memberInputRow, { marginBottom: 0 }, showErrors && memberErrors[index].contact && styles.inputRowError]}>
                 <Ionicons name="call-outline" size={18} color={Brand.textSubtle} style={styles.icon} />
+                <Text style={styles.prefix}>+91</Text>
                 <TextInput
                     style={styles.memberInput}
-                    placeholder={`Member ${index + 1} Contact`}
+                    placeholder="10-digit mobile number"
                     placeholderTextColor={Brand.placeholder}
                     selectionColor={Brand.primary}
                     value={member.contact}
                     onChangeText={(text) => handleMemberChange(text, index, 'contact')}
-                    keyboardType="phone-pad"
+                    keyboardType="number-pad"
+                    inputMode="numeric"
+                    maxLength={10}
+                    textContentType="telephoneNumber"
+                    autoComplete="tel"
                 />
+                <Text style={[styles.counter, member.contact.length === 10 && { color: Brand.success }]}>{member.contact.length}/10</Text>
             </View>
+            {showErrors && memberErrors[index].contact ? <Text style={[styles.fieldError, { marginTop: 6, marginBottom: 0 }]}>{memberErrors[index].contact}</Text> : null}
             {members.length > 1 && (
               <TouchableOpacity onPress={() => removeMember(index)} style={styles.removeButton}>
                 <Ionicons name="trash-outline" size={18} color={Brand.error} />
@@ -277,6 +308,30 @@ const styles = StyleSheet.create({
         fontSize: 15,
         height: 46,
         color: Brand.text,
+    },
+    inputRowError: {
+        borderWidth: 1.5,
+        borderColor: Brand.error,
+        backgroundColor: Brand.errorBg,
+    },
+    fieldError: {
+        color: Brand.error,
+        fontSize: 12.5,
+        marginTop: -4,
+        marginBottom: 8,
+        marginLeft: 4,
+    },
+    prefix: {
+        fontSize: 15,
+        fontWeight: '600',
+        color: Brand.textMuted,
+        marginRight: 6,
+    },
+    counter: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: Brand.placeholder,
+        marginLeft: 6,
     },
     removeButton: {
         position: 'absolute',
