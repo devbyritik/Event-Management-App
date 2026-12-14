@@ -100,7 +100,17 @@ const RegisteredEventsScreen = () => {
                         </View>
                     )}
                 </View>
-                <Ionicons name="chevron-forward" size={20} color={Brand.placeholder} />
+                {!!item.eventId && (
+                    <TouchableOpacity
+                        style={styles.ticketBtn}
+                        onPress={() => router.push(`/tickets/${item.id}`)}
+                        hitSlop={6}
+                        accessibilityLabel="View entry ticket"
+                    >
+                        <Ionicons name="qr-code-outline" size={16} color={Brand.primary} />
+                        <Text style={styles.ticketBtnText}>Ticket</Text>
+                    </TouchableOpacity>
+                )}
             </TouchableOpacity>
         );
     };
@@ -152,6 +162,8 @@ const RegisteredEventsScreen = () => {
 };
 
 const styles = StyleSheet.create({
+    ticketBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primarySoft, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.md, marginLeft: 8 },
+    ticketBtnText: { fontSize: 11, fontWeight: '800', color: Brand.primary, marginTop: 2 },
     container: { flex: 1, backgroundColor: Brand.canvas },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: Brand.canvas },
     section: { padding: 16, paddingBottom: 4 },

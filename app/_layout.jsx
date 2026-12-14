@@ -91,6 +91,8 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
           <Stack.Screen name="verifyEmail" options={{ headerShown: false, gestureEnabled: false }} />
+          <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="newMessage" options={{ ...modalScreen, title: 'New Message' }} />
           <Stack.Screen name="createTeam" options={{ ...modalScreen, title: 'Create a New Team' }} />
           <Stack.Screen name="myTeams" options={{ ...modalScreen, title: 'My Teams' }} />
           <Stack.Screen name="myCertificates" options={{ ...modalScreen, title: 'My Certificates' }} />
@@ -111,6 +113,9 @@ function RootNavigator() {
           <Stack.Screen name="certificateDesigner" options={{ ...HeaderOptions, title: 'Certificate Design', headerTitleAlign: 'center' }} />
           <Stack.Screen name="organization/[id]" options={{ ...HeaderOptions, title: 'Organisation' }} />
           <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />
+          <Stack.Screen name="tickets/[id]" options={{ ...HeaderOptions, title: 'Entry Tickets' }} />
+          <Stack.Screen name="participants/[id]" options={{ ...HeaderOptions, title: 'Participants' }} />
+          <Stack.Screen name="scanTickets/[id]" options={{ ...HeaderOptions, title: 'Scan Tickets' }} />
           <Stack.Screen name="+not-found" />
         </Stack>
         <NotificationsManager uid={user?.uid || null} />

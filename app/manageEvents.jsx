@@ -202,6 +202,20 @@ export default function ManageEventsScreen() {
             )}
           </View>
         )}
+        {item.status === 'approved' && (
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={[styles.audienceBtn, styles.peopleBtn]} onPress={() => router.push(`/participants/${item.id}`)} activeOpacity={0.85}>
+              <Ionicons name="people-outline" size={15} color={Brand.success} />
+              <Text style={[styles.audienceBtnText, { color: Brand.success }]}>Participants & Export</Text>
+            </TouchableOpacity>
+            {phase !== 'ended' && (
+              <TouchableOpacity style={styles.audienceBtn} onPress={() => router.push(`/scanTickets/${item.id}`)} activeOpacity={0.85}>
+                <Ionicons name="scan-outline" size={15} color={Brand.primary} />
+                <Text style={styles.audienceBtnText}>Scan Tickets</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         {needsResults(item) && (
           <TouchableOpacity style={styles.resultsBtn} onPress={() => router.push(`/results/${item.id}`)} activeOpacity={0.85}>
             <Ionicons name="trophy-outline" size={17} color="#fff" />
@@ -263,6 +277,7 @@ const styles = StyleSheet.create({
   pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill },
   pillText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  peopleBtn: { backgroundColor: Brand.successSoft },
   featureBtn: { backgroundColor: Brand.accentSoft, borderWidth: 1, borderColor: Brand.accent + '55' },
   featureBtnOn: { backgroundColor: Brand.accent, borderColor: Brand.accent },
   title: { fontSize: 17, fontWeight: '800', color: Brand.text },

@@ -1,10 +1,11 @@
 import { onAuthStateChanged, sendEmailVerification, signOut } from 'firebase/auth';
-import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, updateDoc } from 'firebase/firestore';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { auth, db } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
 import { backfillEmailIndex, registerEmail } from '../lib/emailIndex';
+import { hasSearchFields, nameSearchFields } from '../lib/userSearch';
 
 // Firebase revokes every existing session when the password is reset or changed elsewhere
 // (or the account is disabled / deleted). The cached session keeps working on this phone
@@ -37,6 +38,7 @@ async function verifySession() {
 
 const indexed = new Set();   // emails registered this session
 let backfilled = false;      // System Admin backfill done this session
+const searchFixed = new Set(); // profiles given people-search fields this session
 
 const AuthContext = createContext();
 
@@ -87,6 +89,12 @@ export const AuthProvider = ({ children }) => {
         (snap) => {
           const data = snap.exists() ? snap.data() : null;
           setUser(toUser(firebaseUser, data));
+          // Older profiles: add the fields people-search uses (see lib/userSearch.js).
+          if (data?.fullName && !hasSearchFields(data) && !searchFixed.has(firebaseUser.uid)) {
+            searchFixed.add(firebaseUser.uid);
+            updateDoc(doc(db, 'users', firebaseUser.uid), nameSearchFields(data.fullName))
+              .catch((e) => console.warn('Search fields update failed:', e?.code));
+          }
           setLoading(false);
           if (!backfilled && ['sysadmin', 'admin'].includes(data?.role)) {
             backfilled = true;

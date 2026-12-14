@@ -13,6 +13,7 @@ import { db } from '../firebaseConfig';
 import { doc, updateDoc } from "firebase/firestore";
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { appAlert } from '../lib/dialog';
+import { nameSearchFields } from '../lib/userSearch';
 const AccountSettingsScreen = () => {
     const { user, loading: userLoading, refreshUserData } = useAuth();
     const router = useRouter();
@@ -44,6 +45,7 @@ const AccountSettingsScreen = () => {
             const userDocRef = doc(db, 'users', user.uid);
             await updateDoc(userDocRef, {
                 fullName: fullName.trim(),
+                ...nameSearchFields(fullName),
                 instituteId: instituteId.trim(),
                 ...(canEditDepartment ? {
                     orgId: org.orgId,

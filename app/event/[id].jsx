@@ -2,10 +2,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, DeepGradient, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
 import { visibilityLabel, visibilityOf } from '../../constants/eventMeta';
@@ -15,6 +15,7 @@ import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { hasEventEnded } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
+import { addTicketsToBatch } from '../../lib/tickets';
 
 // One labelled row (icon + label + value) in the Event Details card.
 const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
@@ -33,6 +34,8 @@ const EventDetailScreen = () => {
   const { id } = useLocalSearchParams();
   const { user } = useAuth();
   const router = useRouter();
+  // Room taken by the phone's own navigation (3 buttons / gesture bar) — keeps the team sheet above it.
+  const insets = useSafeAreaInsets();
 
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -107,12 +110,13 @@ const EventDetailScreen = () => {
   };
 
   // One registration per user per event: the doc id is `${eventId}_${uid}`,
-  // and the Firestore rules forbid overwriting it.
+  // and the Firestore rules forbid overwriting it. Then one QR ticket per participant.
   const handleRegistration = async (team) => {
     setIsRegistering(true);
     setIsTeamModalVisible(false);
+    const registrationId = certificateId(event.id, user.uid);
     try {
-      await setDoc(doc(db, 'registrations', certificateId(event.id, user.uid)), {
+      await setDoc(doc(db, 'registrations', registrationId), {
         userId: user.uid,
         userName: user.fullName || '',
         userInstituteId: user.instituteId || '',
@@ -123,18 +127,39 @@ const EventDetailScreen = () => {
         location: event.location || '',
         registrationDate: serverTimestamp(),
         type: team ? 'Team' : 'Individual',
-        ...(team ? { teamId: team.id, teamName: team.teamName } : {}),
+        ...(team ? {
+          teamId: team.id,
+          teamName: team.teamName,
+          teamMembers: (team.members || []).map((m) => ({ name: m.name ?? '', contact: m.contact ?? '' })),
+        } : {}),
       });
-      appAlert('Registered 🎉', team ? `Team "${team.teamName}" has been registered!` : 'You have registered for this event!');
       setIsRegistered(true);
     } catch (error) {
-      console.error('Registration failed: ', error);
       appAlert('Error', error.code === 'permission-denied'
         ? 'You are already registered, or registration for this event is closed.'
         : 'Registration failed. Please try again.');
-    } finally {
       setIsRegistering(false);
+      return;
     }
+
+    // Entry tickets. If this fails the registration still stands — the ticket screen
+    // creates them on first open.
+    try {
+      const batch = writeBatch(db);
+      await addTicketsToBatch(batch, { event, registrationId, user, team });
+      await batch.commit();
+    } catch {
+      // retried from the ticket screen
+    }
+    setIsRegistering(false);
+    appAlert(
+      'Registered 🎉',
+      team
+        ? `Team "${team.teamName}" has been registered! Every member has a QR entry ticket — open "View tickets" to show or share them.`
+        : 'You have registered for this event! Show your QR ticket at the entrance.',
+      [{ text: 'Later', style: 'cancel' }, { text: team ? 'View tickets' : 'View ticket', onPress: () => router.push(`/tickets/${registrationId}`) }],
+      { type: 'success' },
+    );
   };
 
   const header = (
@@ -152,7 +177,7 @@ const EventDetailScreen = () => {
   const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Join Now — Event is Live' : 'Register for Event';
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       {header}
       <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
         {event.image && !imageFailed ? (
@@ -232,14 +257,24 @@ const EventDetailScreen = () => {
         </View>
       </ScrollView>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
         {canPublish && (
           <TouchableOpacity style={styles.publishButton} onPress={() => router.push(`/results/${event.id}`)} activeOpacity={0.85}>
             <Ionicons name="trophy" size={18} color="#fff" />
             <Text style={styles.publishText}>Publish Results & Certificates</Text>
           </TouchableOpacity>
         )}
-        {event.status === 'approved' && (
+        {event.status === 'approved' && isRegistered && (
+          <TouchableOpacity
+            style={styles.ticketButton}
+            onPress={() => router.push(`/tickets/${certificateId(event.id, user.uid)}`)}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="qr-code-outline" size={20} color={Brand.onPrimary} />
+            <Text style={styles.registerButtonText}>{event.type === 'Team' ? 'View Team Tickets' : 'View My Ticket'}</Text>
+          </TouchableOpacity>
+        )}
+        {event.status === 'approved' && !isRegistered && (
           <TouchableOpacity
             style={[styles.registerButton, (isRegistered || isRegistering || ended) && styles.disabledButton, isRegistered && styles.registeredButton]}
             onPress={handleRegisterPress}
@@ -261,7 +296,7 @@ const EventDetailScreen = () => {
       {/* --- TEAM SELECTION MODAL --- */}
       <Modal animationType="slide" transparent visible={isTeamModalVisible} onRequestClose={() => setIsTeamModalVisible(false)}>
         <View style={styles.modalContainer}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: 30 + insets.bottom }]}>
             <View style={styles.modalHandle} />
             <Text style={styles.modalTitle}>Select a Team</Text>
             <Text style={styles.modalSubtitle}>Choose which team to register for this event.</Text>
@@ -305,7 +340,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Brand.canvas },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas },
   centeredText: { fontSize: 16, color: Brand.textMuted },
-  scrollContainer: { padding: 16, paddingBottom: 170 },
+  scrollContainer: { padding: 16, paddingBottom: 24 },
   poster: { width: '100%', height: 190, borderRadius: Radius.xl, marginBottom: 14, backgroundColor: Brand.heroAlt },
   statusBanner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 14 },
   statusText: { marginLeft: 8, fontWeight: '600', fontSize: 13.5, flex: 1 },
@@ -328,7 +363,10 @@ const styles = StyleSheet.create({
   winnerPos: { fontSize: 12.5, fontWeight: '700', marginTop: 1 },
   certLink: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
   certLinkText: { color: Brand.primary, fontWeight: '700', marginLeft: 6 },
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, backgroundColor: Brand.surface, borderTopWidth: 1, borderColor: Brand.border, gap: 10 },
+  // In normal flow (not absolute) so the screen's bottom safe area keeps it above the phone's
+  // navigation buttons.
+  ticketButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.success, paddingVertical: 15, borderRadius: Radius.md },
+  footer: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: Brand.surface, borderTopWidth: 1, borderColor: Brand.border, gap: 10 },
   publishButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 14, borderRadius: Radius.md },
   publishText: { color: '#fff', fontWeight: '700', fontSize: 15.5, marginLeft: 8 },
   registerButton: { backgroundColor: Brand.primary, paddingVertical: 16, borderRadius: Radius.md, alignItems: 'center', shadowColor: Brand.primary, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 5 },

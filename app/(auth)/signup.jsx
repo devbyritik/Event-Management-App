@@ -14,6 +14,7 @@ import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
 import { normalizeIndianMobile } from '../../utils/phone';
 import { emailProblem, normalizeEmail } from '../../lib/emailIndex';
+import { nameSearchFields } from '../../lib/userSearch';
 
 // 0-4 score used for the strength meter
 const passwordScore = (pw) => {
@@ -108,6 +109,7 @@ export default function SignUpScreen() {
       await setDoc(doc(db, 'users', user.uid), {
         uid: user.uid,
         fullName: fullName.trim(),
+        ...nameSearchFields(fullName),
         instituteId: '',
         email,
         requiresEmailVerification: true,
