@@ -1,29 +1,94 @@
+// Discover — upcoming and live events only (ended events are hidden).
+// Layout: search + Filters button · one row of time tabs · compact event cards.
+// Secondary filters (organisation, type, price, category) live in the Filters sheet so the
+// screen stays clean; the button shows how many are active.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ActivityIndicator, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
+import FilterTabs from '../../components/FilterTabs';
 import { Brand, BrandGradient, Radius, Shadow } from '../../constants/brand';
 import { CATEGORIES, visibilityOf } from '../../constants/eventMeta';
-import { formatDateTime, toDate } from '../../constants/rewards';
+import { toDate } from '../../constants/rewards';
 import { canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import useNow from '../../hooks/useNow';
 import { db } from '../../firebaseConfig';
 
-const FILTERS = [
-  { value: 'All', label: 'All' },
-  { value: 'Upcoming', label: 'Upcoming', icon: 'time-outline' },
-  { value: 'Individual', label: 'Solo', icon: 'person-outline' },
-  { value: 'Team', label: 'Team', icon: 'people-outline' },
-  { value: 'Free', label: 'Free', icon: 'leaf-outline' },
-  { value: 'Paid', label: 'Paid', icon: 'wallet-outline' },
-];
+const DAY = 24 * 60 * 60 * 1000;
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const DEFAULT_SHEET = { scope: 'all', type: 'any', price: 'any', category: 'any' };
 
 const normalize = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+const timeOf = (d) => {
+  let h = d.getHours();
+  const m = d.getMinutes();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${String(m).padStart(2, '0')} ${ap}`;
+};
+const startOfDay = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+// Bottom sheet with the secondary filters. Mounted only while open, so it always starts from the
+// applied filters; edits a draft and "Show N events" applies it.
+function FiltersSheet({ value, onApply, onClose, orgName, hasOrg, countFor }) {
+  const insets = useSafeAreaInsets();
+  const [draft, setDraft] = useState(value);
+  const set = (k) => (v) => setDraft((d) => ({ ...d, [k]: v }));
+  const count = countFor(draft);
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
+        <View style={styles.sheetHandle} />
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>Filters</Text>
+          <TouchableOpacity onPress={() => setDraft(DEFAULT_SHEET)} hitSlop={8}>
+            <Text style={styles.resetText}>Reset</Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+          {hasOrg ? (
+            <>
+              <Text style={styles.sheetLabel}>Organisation</Text>
+              <ChipSelect size="sm" value={draft.scope} onChange={set('scope')} options={[
+                { value: 'all', label: 'Everywhere' },
+                { value: 'mine', label: orgName || 'My organisation', icon: 'business-outline' },
+                { value: 'other', label: 'Other / open', icon: 'globe-outline' },
+              ]} />
+            </>
+          ) : null}
+          <Text style={styles.sheetLabel}>Participation</Text>
+          <ChipSelect size="sm" value={draft.type} onChange={set('type')} options={[
+            { value: 'any', label: 'Any' },
+            { value: 'Individual', label: 'Solo', icon: 'person-outline' },
+            { value: 'Team', label: 'Team', icon: 'people-outline' },
+          ]} />
+          <Text style={styles.sheetLabel}>Entry fee</Text>
+          <ChipSelect size="sm" value={draft.price} onChange={set('price')} options={[
+            { value: 'any', label: 'Any' },
+            { value: 'free', label: 'Free', icon: 'leaf-outline' },
+            { value: 'paid', label: 'Paid', icon: 'wallet-outline' },
+          ]} />
+          <Text style={styles.sheetLabel}>Category</Text>
+          <ChipSelect size="sm" value={draft.category} onChange={set('category')} options={[
+            { value: 'any', label: 'All categories' },
+            ...CATEGORIES.map((c) => ({ value: c.value, label: c.label, icon: c.icon })),
+          ]} />
+        </ScrollView>
+        <TouchableOpacity style={styles.applyBtn} onPress={() => onApply(draft)} activeOpacity={0.85}>
+          <Text style={styles.applyText}>{count === 0 ? 'No events match' : `Show ${count} event${count !== 1 ? 's' : ''}`}</Text>
+        </TouchableOpacity>
+      </View>
+    </Modal>
+  );
+}
 
 export default function EventsScreen() {
   const { user } = useAuth();
@@ -33,13 +98,11 @@ export default function EventsScreen() {
   const now = useNow();
   const [allEvents, setAllEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState('All');
+  const [when, setWhen] = useState('all');
+  const [sheet, setSheet] = useState(DEFAULT_SHEET);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  // Everyone sees approved events of every organisation (and open/platform events);
-  // members of an organisation can narrow the list down to their own.
-  const myOrgId = user?.orgId || '';
-  const myOrg = myOrgId;
-  const [scope, setScope] = useState('all');
+  const myOrg = user?.orgId || '';
 
   // Two live queries, merged:
   //  1. public approved events of every organisation (and open/platform events)
@@ -47,7 +110,7 @@ export default function EventsScreen() {
   useEffect(() => {
     const col = collection(db, 'events');
     const sources = { public: [], mine: [] };
-    let pending = myOrgId ? 2 : 1;
+    let pending = myOrg ? 2 : 1;
     const merge = () => {
       const byId = new Map();
       [...sources.public, ...sources.mine].forEach((e) => byId.set(e.id, e));
@@ -55,128 +118,138 @@ export default function EventsScreen() {
     };
     const listen = (key, q) => {
       let first = true;
+      const done = () => { if (first) { first = false; pending -= 1; if (pending <= 0) setLoading(false); } };
       return onSnapshot(q, (snapshot) => {
         sources[key] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
         merge();
-        if (first) { first = false; pending -= 1; if (pending <= 0) setLoading(false); }
-      }, (error) => {
-        console.error(`Error fetching ${key} events: `, error);
-        if (first) { first = false; pending -= 1; if (pending <= 0) setLoading(false); }
-      });
+        done();
+      }, done);
     };
     const unsubs = [listen('public', query(col, where('status', '==', 'approved'), where('visibility', '==', 'public')))];
-    if (myOrgId) unsubs.push(listen('mine', query(col, where('status', '==', 'approved'), where('orgId', '==', myOrgId))));
+    if (myOrg) unsubs.push(listen('mine', query(col, where('status', '==', 'approved'), where('orgId', '==', myOrg))));
     return () => unsubs.forEach((u) => u());
-  }, [myOrgId]);
+  }, [myOrg]);
 
   // Home screen's search button navigates here with ?focus=… → open the keyboard.
   useEffect(() => {
     if (focus) setTimeout(() => inputRef.current?.focus(), 250);
   }, [focus]);
 
-  const filteredEvents = useMemo(() => {
-    // Every word typed must appear somewhere in the event's searchable text.
-    const words = normalize(searchQuery).split(/\s+/).filter(Boolean);
-    return allEvents
-      .filter((event) => {
-        const evOrg = event.orgId || '';
-        if (scope === 'mine' && evOrg !== myOrg) return false;
-        if (scope === 'other' && evOrg === myOrg) return false;
-        const fee = Number(event.fee) || 0;
-        const end = toDate(event.endDate)?.getTime();
-        switch (activeFilter) {
-          case 'Upcoming': if (end && end < now) return false; break;
-          case 'Paid': if (!(fee > 0)) return false; break;
-          case 'Free': if (fee > 0) return false; break;
-          case 'Individual':
-          case 'Team': if (event.type !== activeFilter) return false; break;
-          default: break;
-        }
-        if (!words.length) return true;
-        const haystack = normalize([
-          event.title, event.tagline, event.description, event.location,
-          event.organizerName, event.department, event.type, fee > 0 ? 'paid' : 'free',
-          event.orgName || 'open', event.category, visibilityOf(event) === 'org' ? 'members only' : 'public',
-        ].join(' '));
-        return words.every((w) => haystack.includes(w));
-      })
-      .sort((a, b) => {
-        // Upcoming / live events first (soonest first), ended events last.
-        const ae = toDate(a.endDate)?.getTime() || 0;
-        const be = toDate(b.endDate)?.getTime() || 0;
-        const aEnded = ae && ae < now;
-        const bEnded = be && be < now;
-        if (aEnded !== bEnded) return aEnded ? 1 : -1;
-        const as = toDate(a.startDate)?.getTime() || 0;
-        const bs = toDate(b.startDate)?.getTime() || 0;
-        return aEnded ? bs - as : as - bs;
-      });
-  }, [allEvents, activeFilter, searchQuery, now, scope, myOrg]);
+  // Only events that have not ended.
+  const current = useMemo(
+    () => allEvents.filter((e) => { const end = toDate(e.endDate)?.getTime(); return !end || end > now; }),
+    [allEvents, now],
+  );
+
+  const matchesSheet = (e, f) => {
+    const evOrg = e.orgId || '';
+    if (f.scope === 'mine' && evOrg !== myOrg) return false;
+    if (f.scope === 'other' && evOrg === myOrg) return false;
+    if (f.type !== 'any' && e.type !== f.type) return false;
+    const fee = Number(e.fee) || 0;
+    if (f.price === 'free' && fee > 0) return false;
+    if (f.price === 'paid' && !(fee > 0)) return false;
+    if (f.category !== 'any' && e.category !== f.category) return false;
+    return true;
+  };
+
+  const matchesWhen = (e, w) => {
+    const s = toDate(e.startDate)?.getTime() || 0;
+    if (w === 'live') return s <= now;
+    if (w === 'today') { const t0 = startOfDay(now); return s < t0 + DAY; }
+    if (w === 'week') return s < now + 7 * DAY;
+    if (w === 'featured') return !!e.isFeatured;
+    return true;
+  };
+
+  const words = normalize(searchQuery).split(/\s+/).filter(Boolean);
+  const matchesSearch = (e) => {
+    if (!words.length) return true;
+    const hay = normalize([
+      e.title, e.tagline, e.description, e.location, e.organizerName, e.department, e.type,
+      Number(e.fee) > 0 ? 'paid' : 'free', e.orgName || 'open', e.category,
+      visibilityOf(e) === 'org' ? 'members only' : 'public',
+    ].join(' '));
+    return words.every((w) => hay.includes(w));
+  };
+
+  const filteredEvents = current
+    .filter((e) => matchesWhen(e, when) && matchesSheet(e, sheet) && matchesSearch(e))
+    .sort((a, b) => {
+      // Live first, then the soonest to start.
+      const as = toDate(a.startDate)?.getTime() || 0;
+      const bs = toDate(b.startDate)?.getTime() || 0;
+      const al = as <= now;
+      const bl = bs <= now;
+      if (al !== bl) return al ? -1 : 1;
+      return as - bs;
+    });
+
+  const whenCount = (w) => current.filter((e) => matchesWhen(e, w) && matchesSheet(e, sheet) && matchesSearch(e)).length;
+  const sheetActive = Object.keys(DEFAULT_SHEET).filter((k) => sheet[k] !== DEFAULT_SHEET[k]).length;
+  const anyActive = sheetActive > 0 || when !== 'all' || words.length > 0;
+  const clearAll = () => { setSheet(DEFAULT_SHEET); setWhen('all'); setSearchQuery(''); };
 
   const renderEventCard = ({ item }) => {
-    const ended = (toDate(item.endDate)?.getTime() || Infinity) < now;
-    const dateLabel = toDate(item.startDate) ? formatDateTime(item.startDate) : item.date;
+    const start = toDate(item.startDate);
+    const live = start ? start.getTime() <= now : false;
+    const fee = Number(item.fee) || 0;
+    const mine = myOrg && item.orgId === myOrg;
+    const cat = CATEGORIES.find((c) => c.value === item.category);
     return (
-      <TouchableOpacity
-        style={[styles.card, ended && { opacity: 0.75 }]}
-        activeOpacity={0.85}
-        onPress={() => router.push(`/event/${item.id}`)}
-      >
-          <View style={styles.cardHeader}>
+      <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={() => router.push(`/event/${item.id}`)}>
+        <View style={[styles.dateBlock, live && styles.dateBlockLive]}>
+          {live ? (
+            <>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveText}>LIVE</Text>
+            </>
+          ) : start ? (
+            <>
+              <Text style={styles.dateMonth}>{MONTHS[start.getMonth()]}</Text>
+              <Text style={styles.dateDay}>{start.getDate()}</Text>
+            </>
+          ) : (
+            <Ionicons name="calendar-outline" size={20} color={Brand.primary} />
+          )}
+        </View>
+
+        <View style={styles.cardBody}>
+          <View style={styles.titleRow}>
             <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
-            {ended ? (
-              <View style={[styles.statePill, { backgroundColor: Brand.surfaceAlt }]}>
-                <Text style={[styles.statePillText, { color: Brand.textMuted }]}>{item.resultsPublished ? 'RESULTS OUT' : 'ENDED'}</Text>
-              </View>
-            ) : item.isFeatured ? (
-              <View style={[styles.statePill, { backgroundColor: Brand.accentSoft }]}>
-                <Ionicons name="star" size={10} color={Brand.accentText} />
-                <Text style={[styles.statePillText, { color: Brand.accentText, marginLeft: 3 }]}>FEATURED</Text>
-              </View>
-            ) : null}
+            {item.isFeatured ? <Ionicons name="star" size={14} color={Brand.accent} style={{ marginLeft: 6, marginTop: 3 }} /> : null}
           </View>
-          {item.tagline ? <Text style={styles.tagline} numberOfLines={1}>{item.tagline}</Text> : null}
-          <View style={[styles.orgBadge, myOrg && item.orgId === myOrg && styles.orgBadgeMine]}>
-            <Ionicons name={item.orgId ? 'business-outline' : 'globe-outline'} size={12} color={myOrg && item.orgId === myOrg ? Brand.primary : Brand.textMuted} />
-            <Text style={[styles.orgBadgeText, myOrg && item.orgId === myOrg && { color: Brand.primary }]} numberOfLines={1}>
-              {item.orgName || 'Open event'}{myOrg && item.orgId === myOrg ? ' · Your organisation' : ''}
+
+          <View style={styles.metaLine}>
+            <Ionicons name="time-outline" size={13} color={Brand.textSubtle} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {live ? 'Happening now' : start ? `${start.toDateString().slice(0, 3)}, ${timeOf(start)}` : 'Date to be announced'}
             </Text>
           </View>
-          <View style={styles.metaRow}>
-            {dateLabel ? (
-              <View style={styles.metaItem}>
-                <Ionicons name="calendar-outline" size={13} color={Brand.primary} />
-                <Text style={styles.metaText}>{dateLabel}</Text>
-              </View>
-            ) : null}
-            {item.location ? (
-              <View style={styles.metaItem}>
-                <Ionicons name="location-outline" size={13} color={Brand.accentText} />
-                <Text style={styles.metaText} numberOfLines={1}>{item.location}</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.cardTags}>
-            {item.category ? (
-              <View style={[styles.tag, { backgroundColor: Brand.primarySoft }]}>
-                <Ionicons name={(CATEGORIES.find((c) => c.value === item.category) || CATEGORIES[6]).icon} size={13} color={Brand.primary} />
-                <Text style={[styles.tagText, { color: Brand.primary }]}>{item.category}</Text>
-              </View>
-            ) : null}
-            <View style={[styles.tag, { backgroundColor: item.type === 'Team' ? Brand.violetSoft : Brand.infoSoft }]}>
-              <Ionicons name={item.type === 'Team' ? 'people-outline' : 'person-outline'} size={13} color={item.type === 'Team' ? Brand.violet : Brand.info} />
-              <Text style={[styles.tagText, { color: item.type === 'Team' ? Brand.violet : Brand.info }]}>{item.type}</Text>
+          {item.location ? (
+            <View style={styles.metaLine}>
+              <Ionicons name="location-outline" size={13} color={Brand.textSubtle} />
+              <Text style={styles.metaText} numberOfLines={1}>{item.location}</Text>
             </View>
-            <View style={[styles.tag, { backgroundColor: item.fee > 0 ? Brand.accentSoft : Brand.successSoft }]}>
-              <Ionicons name={item.fee > 0 ? 'wallet-outline' : 'leaf-outline'} size={13} color={item.fee > 0 ? Brand.accentText : Brand.success} />
-              <Text style={[styles.tagText, { color: item.fee > 0 ? Brand.accentText : Brand.success }]}>{item.fee > 0 ? `₹${item.fee}` : 'Free'}</Text>
-            </View>
+          ) : null}
+          <View style={styles.metaLine}>
+            <Ionicons name={item.orgId ? 'business-outline' : 'globe-outline'} size={13} color={mine ? Brand.primary : Brand.textSubtle} />
+            <Text style={[styles.metaText, mine && { color: Brand.primary, fontWeight: '700' }]} numberOfLines={1}>
+              {item.orgName || 'Open event'}
+            </Text>
           </View>
-          <Text style={styles.cardDescription} numberOfLines={2}>{item.description}</Text>
-          <View style={styles.detailsButton}>
-            <Text style={styles.detailsButtonText}>View Details</Text>
-            <Ionicons name="arrow-forward" size={16} color={Brand.primary} />
+
+          <View style={styles.tagRow}>
+            {cat ? <Text style={styles.tagText}>{cat.label}</Text> : null}
+            {cat ? <Text style={styles.tagDot}>•</Text> : null}
+            <Text style={styles.tagText}>{item.type === 'Team' ? 'Team' : 'Solo'}</Text>
+            <Text style={styles.tagDot}>•</Text>
+            <Text style={[styles.tagText, { color: fee > 0 ? Brand.accentText : Brand.success, fontWeight: '800' }]}>
+              {fee > 0 ? `₹${fee}` : 'Free'}
+            </Text>
           </View>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} style={{ alignSelf: 'center' }} />
       </TouchableOpacity>
     );
   };
@@ -185,49 +258,61 @@ export default function EventsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
-      <View style={styles.searchContainer}>
-        <Ionicons name="search-outline" size={20} color={Brand.textSubtle} style={styles.searchIcon} />
-        <TextInput
-          ref={inputRef}
-          style={styles.searchInput}
-          placeholder="Search events, venues, organisers…"
-          placeholderTextColor={Brand.placeholder}
-          selectionColor={Brand.primary}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          returnKeyType="search"
-          onSubmitEditing={Keyboard.dismiss}
-          autoCorrect={false}
-        />
-        {searchQuery ? (
-          <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={10} accessibilityLabel="Clear search">
-            <Ionicons name="close-circle" size={20} color={Brand.placeholder} />
-          </TouchableOpacity>
-        ) : null}
+      <View style={styles.topRow}>
+        <View style={styles.searchContainer}>
+          <Ionicons name="search-outline" size={19} color={Brand.textSubtle} />
+          <TextInput
+            ref={inputRef}
+            style={styles.searchInput}
+            placeholder="Search events, venues, organisers…"
+            placeholderTextColor={Brand.placeholder}
+            selectionColor={Brand.primary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+            onSubmitEditing={Keyboard.dismiss}
+            autoCorrect={false}
+          />
+          {searchQuery ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={19} color={Brand.placeholder} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        <TouchableOpacity
+          style={[styles.filterBtn, sheetActive > 0 && styles.filterBtnOn]}
+          onPress={() => { Keyboard.dismiss(); setSheetOpen(true); }}
+          accessibilityLabel="Filters"
+          activeOpacity={0.85}
+        >
+          <Ionicons name="options-outline" size={21} color={sheetActive > 0 ? Brand.onPrimary : Brand.text} />
+          {sheetActive > 0 ? (
+            <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{sheetActive}</Text></View>
+          ) : null}
+        </TouchableOpacity>
       </View>
 
-      {myOrg ? (
-        <View style={styles.scopeBar}>
-          {[['all', 'Everywhere'], ['mine', user?.orgName || 'My organisation'], ['other', 'Other / open']].map(([key, label]) => (
-            <TouchableOpacity key={key} style={[styles.scopeTab, scope === key && styles.scopeTabActive]} onPress={() => setScope(key)}>
-              <Text style={[styles.scopeText, scope === key && styles.scopeTextActive]} numberOfLines={1}>{label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : null}
+      <FilterTabs
+        style={{ marginTop: 12 }}
+        value={when}
+        onChange={setWhen}
+        options={[
+          { value: 'all', label: 'All', count: whenCount('all') },
+          { value: 'live', label: 'Live now', icon: 'radio-outline', count: whenCount('live') },
+          { value: 'today', label: 'Today', count: whenCount('today') },
+          { value: 'week', label: 'This week', count: whenCount('week') },
+          { value: 'featured', label: 'Featured', icon: 'star-outline', count: whenCount('featured') },
+        ]}
+      />
 
-      <ChipSelect options={FILTERS} value={activeFilter} onChange={setActiveFilter} size="sm" style={styles.filters} />
-
-      {!loading && (searchQuery || activeFilter !== 'All' || scope !== 'all') ? (
-        <View style={styles.resultsRow}>
-          <Text style={styles.resultsText}>
-            {filteredEvents.length} result{filteredEvents.length !== 1 ? 's' : ''}{searchQuery ? ` for "${searchQuery.trim()}"` : ''}
-          </Text>
-          <TouchableOpacity onPress={() => { setSearchQuery(''); setActiveFilter('All'); setScope('all'); }}>
-            <Text style={styles.resetText}>Reset</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
+      <View style={styles.resultsRow}>
+        <Text style={styles.resultsText}>
+          {loading ? 'Loading…' : `${filteredEvents.length} upcoming & live event${filteredEvents.length !== 1 ? 's' : ''}`}
+        </Text>
+        {anyActive ? (
+          <TouchableOpacity onPress={clearAll} hitSlop={8}><Text style={styles.resetText}>Clear filters</Text></TouchableOpacity>
+        ) : null}
+      </View>
 
       {loading ? (
         <ActivityIndicator size="large" color={Brand.primary} style={{ flex: 1 }} />
@@ -242,23 +327,37 @@ export default function EventsScreen() {
           keyboardDismissMode="on-drag"
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <View style={styles.emptyIcon}><Ionicons name="search" size={28} color={Brand.primary} /></View>
-              <Text style={styles.emptyText}>No events found.</Text>
-              <Text style={styles.emptySubText}>Try a different word or filter.</Text>
+              <View style={styles.emptyIcon}><Ionicons name={anyActive ? 'search' : 'calendar-outline'} size={28} color={Brand.primary} /></View>
+              <Text style={styles.emptyText}>{anyActive ? 'No events match' : 'No upcoming events'}</Text>
+              <Text style={styles.emptySubText}>{anyActive ? 'Try another word or clear the filters.' : 'New events will show up here as soon as they are approved.'}</Text>
+              {anyActive ? (
+                <TouchableOpacity style={styles.emptyBtn} onPress={clearAll}><Text style={styles.emptyBtnText}>Clear filters</Text></TouchableOpacity>
+              ) : null}
             </View>
           }
         />
       )}
 
       {(staff || myOrg) ? (
-      <Link href="/organizeEvent" asChild>
-        <TouchableOpacity style={styles.fab} activeOpacity={0.85}>
-          <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
-            <Ionicons name={staff ? 'add' : 'paper-plane-outline'} size={staff ? 24 : 18} color={Brand.onPrimary} />
-            <Text style={styles.fabText}>{staff ? 'Create Event' : 'Request Event'}</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-      </Link>
+        <Link href="/organizeEvent" asChild>
+          <TouchableOpacity style={styles.fab} activeOpacity={0.85}>
+            <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
+              <Ionicons name={staff ? 'add' : 'paper-plane-outline'} size={staff ? 24 : 18} color={Brand.onPrimary} />
+              <Text style={styles.fabText}>{staff ? 'Create Event' : 'Request Event'}</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </Link>
+      ) : null}
+
+      {sheetOpen ? (
+      <FiltersSheet
+        value={sheet}
+        hasOrg={!!myOrg}
+        orgName={user?.orgName}
+        onClose={() => setSheetOpen(false)}
+        onApply={(f) => { setSheet(f); setSheetOpen(false); }}
+        countFor={(f) => current.filter((e) => matchesWhen(e, when) && matchesSheet(e, f) && matchesSearch(e)).length}
+      />
       ) : null}
     </SafeAreaView>
   );
@@ -266,42 +365,63 @@ export default function EventsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Brand.canvas },
-  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.md, marginHorizontal: 16, marginTop: 4, paddingHorizontal: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  searchIcon: { marginRight: 8 },
-  searchInput: { flex: 1, height: 48, fontSize: 15.5, color: Brand.text },
-  filters: { paddingHorizontal: 16, marginTop: 12, marginBottom: 6 },
-  scopeBar: { flexDirection: 'row', marginHorizontal: 16, marginTop: 12, backgroundColor: Brand.surfaceAlt, borderRadius: Radius.md, padding: 3 },
-  scopeTab: { flex: 1, paddingVertical: 8, paddingHorizontal: 4, alignItems: 'center', borderRadius: 10 },
-  scopeTabActive: { backgroundColor: Brand.surface, ...Shadow.sm },
-  scopeText: { fontSize: 12.5, fontWeight: '600', color: Brand.textSubtle },
-  scopeTextActive: { color: Brand.primary, fontWeight: '800' },
-  orgBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.pill, paddingHorizontal: 9, paddingVertical: 3, marginTop: 8 },
-  orgBadgeMine: { backgroundColor: Brand.primarySoft },
-  orgBadgeText: { fontSize: 11.5, fontWeight: '700', color: Brand.textMuted, marginLeft: 4, flexShrink: 1 },
-  resultsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 6 },
-  resultsText: { fontSize: 13, color: Brand.textSubtle, fontWeight: '600', flex: 1 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 4 },
+  searchContainer: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.surface, borderRadius: Radius.md,
+    paddingHorizontal: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm,
+  },
+  searchInput: { flex: 1, height: 46, fontSize: 15, color: Brand.text },
+  filterBtn: {
+    width: 46, height: 46, borderRadius: Radius.md, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border,
+    alignItems: 'center', justifyContent: 'center', ...Shadow.sm,
+  },
+  filterBtnOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },
+  filterBadge: {
+    position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
+    backgroundColor: Brand.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Brand.canvas,
+  },
+  filterBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  resultsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingTop: 12, paddingBottom: 4 },
+  resultsText: { fontSize: 12.5, color: Brand.textSubtle, fontWeight: '700', flex: 1 },
   resetText: { fontSize: 13, color: Brand.primary, fontWeight: '700' },
-  listContainer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 110 },
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, marginBottom: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.md },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  cardTitle: { fontSize: 18, fontWeight: '800', color: Brand.text, flex: 1, letterSpacing: -0.2 },
-  statePill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill, marginLeft: 8 },
-  statePillText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  tagline: { fontSize: 13.5, color: Brand.textMuted, marginTop: 3 },
-  metaRow: { marginTop: 10 },
-  metaItem: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-  metaText: { fontSize: 13, color: Brand.textMuted, marginLeft: 6, fontWeight: '500', flex: 1 },
-  cardTags: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, marginTop: 6, marginBottom: 10 },
-  tag: { flexDirection: 'row', alignItems: 'center', borderRadius: Radius.pill, paddingVertical: 4, paddingHorizontal: 10, marginRight: 8 },
-  tagText: { fontWeight: '700', fontSize: 12, marginLeft: 4 },
-  cardDescription: { fontSize: 14, color: Brand.textMuted, marginBottom: 14, lineHeight: 20 },
-  detailsButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primarySoft, paddingVertical: 11, borderRadius: Radius.md, alignItems: 'center' },
-  detailsButtonText: { color: Brand.primary, fontWeight: '700', fontSize: 14, marginRight: 6 },
+  listContainer: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 110 },
+
+  card: {
+    flexDirection: 'row', gap: 12, backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 12,
+    marginBottom: 10, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm,
+  },
+  dateBlock: { width: 54, borderRadius: Radius.md, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
+  dateBlockLive: { backgroundColor: Brand.successSoft },
+  dateMonth: { fontSize: 11, fontWeight: '800', color: Brand.primary, letterSpacing: 0.8 },
+  dateDay: { fontSize: 22, fontWeight: '800', color: Brand.text, marginTop: -1 },
+  liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: Brand.success },
+  liveText: { fontSize: 11, fontWeight: '800', color: Brand.success, marginTop: 4, letterSpacing: 0.8 },
+  cardBody: { flex: 1, minWidth: 0 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  cardTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: Brand.text, letterSpacing: -0.2 },
+  metaLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
+  metaText: { flex: 1, fontSize: 12.5, color: Brand.textMuted },
+  tagRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 8 },
+  tagText: { fontSize: 12, fontWeight: '700', color: Brand.textSubtle },
+  tagDot: { fontSize: 12, color: Brand.placeholder, marginHorizontal: 6 },
+
   emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  emptyText: { fontSize: 18, fontWeight: '700', color: Brand.text },
+  emptyText: { fontSize: 17, fontWeight: '800', color: Brand.text },
   emptySubText: { fontSize: 14, color: Brand.textSubtle, marginTop: 6, textAlign: 'center' },
+  emptyBtn: { marginTop: 14, backgroundColor: Brand.primarySoft, paddingHorizontal: 16, paddingVertical: 9, borderRadius: Radius.pill },
+  emptyBtnText: { color: Brand.primary, fontWeight: '700' },
+
   fab: { position: 'absolute', right: 20, bottom: 20, borderRadius: 28, shadowColor: Brand.primary, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8 },
   fabInner: { height: 54, paddingHorizontal: 18, borderRadius: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   fabText: { color: Brand.onPrimary, fontWeight: '700', fontSize: 15, marginLeft: 6 },
+
+  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)' },
+  sheet: { backgroundColor: Brand.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingTop: 8 },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Brand.border, marginBottom: 10 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  sheetTitle: { fontSize: 18, fontWeight: '800', color: Brand.text },
+  sheetLabel: { fontSize: 12, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 16, marginBottom: 8 },
+  applyBtn: { backgroundColor: Brand.primary, borderRadius: Radius.md, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
+  applyText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 15.5 },
 });
