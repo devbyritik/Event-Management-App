@@ -1,17 +1,19 @@
 // Bottom sheet showing one announcement in full. Opened from a thin AnnouncementRow;
 // opening it marks the announcement as read (done by the caller).
+// A team invitation shows Decline / Accept buttons instead (onDecline / onAccept).
 import { Ionicons } from '@expo/vector-icons';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand, Radius } from '../constants/brand';
 import { formatDateTime } from '../constants/rewards';
 import { audienceIcon, audienceLabel } from '../lib/announcements';
 import { KIND, kindOf } from './AnnouncementCard';
 
-export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDelete }) {
+export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDelete, onAccept, onDecline, busy = false }) {
   if (!item) return null;
   const kind = kindOf(item);
   const look = KIND[kind] || KIND.normal;
   const posted = !item.auto && item.type !== 'results';
+  const invite = kind === 'invite';
   const target = item.openCertificates ? 'View my certificates' : item.eventId ? 'Open event' : null;
 
   return (
@@ -26,7 +28,7 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
           <View style={{ flex: 1 }}>
             {look.tag ? <Text style={[styles.tag, { color: look.tagColor }]}>{look.tag}</Text> : null}
             <Text style={styles.meta} numberOfLines={1}>
-              {item.auto ? (item.kind === 'results' ? 'Your result' : 'Reminder') : posted ? (item.authorName || 'Staff') : 'Results'}
+              {item.auto ? (item.kind === 'results' ? 'Your result' : invite ? 'Team invitation' : 'Reminder') : posted ? (item.authorName || 'Staff') : 'Results'}
               {item.createdAt ? ` · ${formatDateTime(item.createdAt)}` : ''}
             </Text>
           </View>
@@ -51,6 +53,21 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
           <Text style={styles.readText}>Marked as read</Text>
         </View>
 
+        {invite && onAccept ? (
+          <View style={styles.actions}>
+            <TouchableOpacity style={[styles.btn, styles.btnGhost]} onPress={onDecline} disabled={busy}>
+              <Text style={[styles.btnText, { color: Brand.textMuted }]}>Decline</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={onAccept} disabled={busy}>
+              {busy ? <ActivityIndicator color={Brand.onPrimary} /> : (
+                <>
+                  <Ionicons name="checkmark" size={17} color={Brand.onPrimary} />
+                  <Text style={[styles.btnText, { color: Brand.onPrimary }]}>Accept</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        ) : (
         <View style={styles.actions}>
           {onDelete && (
             <TouchableOpacity style={[styles.btn, styles.btnDanger]} onPress={onDelete}>
@@ -69,6 +86,7 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
             </TouchableOpacity>
           )}
         </View>
+        )}
       </View>
     </Modal>
   );
@@ -91,6 +109,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
   btn: { flex: 1, height: 48, borderRadius: Radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btnPrimary: { backgroundColor: Brand.primary },
+  btnGhost: { backgroundColor: Brand.surfaceAlt, borderWidth: 1, borderColor: Brand.border },
   btnDanger: { backgroundColor: Brand.errorBg, flex: 0, paddingHorizontal: 18 },
   btnText: { fontSize: 15, fontWeight: '800' },
 });

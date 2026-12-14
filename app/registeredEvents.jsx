@@ -1,63 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
-import { db } from '../firebaseConfig';
+import useNow from '../hooks/useNow';
+import { useMyRegistrations } from '../lib/registrations';
+
+const DAY = 24 * 60 * 60 * 1000;
 
 const RegisteredEventsScreen = () => {
     const { user } = useAuth();
     const router = useRouter();
-    const [upcomingEvents, setUpcomingEvents] = useState([]);
-    const [expiredEvents, setExpiredEvents] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const now = useNow(60000);
+    // My registrations — my own and the ones my teams made for me (live).
+    const { items, loaded } = useMyRegistrations(user?.uid);
 
-    useEffect(() => {
-        if (!user) return;
+    const endOf = (r) => (r.eventEndDate?.toDate ? r.eventEndDate.toDate().getTime() : null);
+    // Upcoming & ongoing first; ended in the last 30 days below. Older ones are hidden.
+    const upcomingEvents = items
+        .filter((r) => { const e = endOf(r); return !e || e >= now; })
+        .sort((a, b) => (a.eventStartDate?.toMillis?.() || 0) - (b.eventStartDate?.toMillis?.() || 0));
+    const expiredEvents = items
+        .filter((r) => { const e = endOf(r); return e && e < now && e >= now - 30 * DAY; })
+        .sort((a, b) => (endOf(b) || 0) - (endOf(a) || 0));
 
-        // Query the 'registrations' collection for documents matching the current user's ID
-        const registrationsQuery = query(collection(db, "registrations"), where("userId", "==", user.uid));
-
-        const unsubscribe = onSnapshot(registrationsQuery, (snapshot) => {
-            const now = new Date();
-            const thirtyDaysAgo = new Date();
-            thirtyDaysAgo.setDate(now.getDate() - 30);
-
-            const upcoming = [];
-            const expired = [];
-
-            snapshot.forEach(doc => {
-                const registration = { id: doc.id, ...doc.data() };
-                
-                // Convert Firestore Timestamps to JavaScript Date objects
-                const eventEndDate = registration.eventEndDate?.toDate ? registration.eventEndDate.toDate() : null;
-
-                if (!eventEndDate || eventEndDate >= now) {
-                    // If the event end date is in the future or today, it's upcoming/ongoing
-                    upcoming.push(registration);
-                } else if (eventEndDate >= thirtyDaysAgo) {
-                    // If the event has ended but within the last 30 days, it's expired
-                    expired.push(registration);
-                }
-                // Events that ended more than 30 days ago are automatically filtered out
-            });
-            
-            setUpcomingEvents(upcoming);
-            setExpiredEvents(expired);
-            setLoading(false);
-        }, (error) => {
-            console.error('Error fetching registrations: ', error);
-            setLoading(false);
-        });
-
-        // Clean up the listener when the component unmounts
-        return () => unsubscribe();
-    }, [user]);
-
-    if (loading && user) {
+    if (!loaded && user) {
         return (
             <View style={styles.centered}>
                 <ActivityIndicator size="large" color={Brand.primary} />

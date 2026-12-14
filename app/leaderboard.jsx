@@ -1,5 +1,7 @@
-// Leaderboard — everyone can see the ranking and their OWN rank.
-// Points come from published event results (see constants/rewards.js).
+// Leaderboard — individual people only (team members each earn their own points, so teams are
+// never ranked). Everyone can see the ranking and their OWN rank.
+// Dense ranking: equal points share a place (300, 300, 250 → 1st, 1st, 2nd), so ties for
+// 1st / 2nd / 3rd all get that place's medal. Points come from published event results.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
@@ -41,8 +43,11 @@ export default function LeaderboardScreen() {
 
   if (loading) return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
 
-  const top3 = rows.slice(0, 3);
-  const rest = rows.slice(3);
+  // People sharing each podium place (ties included).
+  const place = (n) => rows.filter((r) => r.rank === n);
+  const podium = [place(2), place(1), place(3)];
+  const hasPodium = rows.length > 0;
+  const nameOf = (r) => (r.id === user?.uid ? 'You' : (r.fullName || 'Participant'));
 
   const Header = (
     <View>
@@ -68,19 +73,23 @@ export default function LeaderboardScreen() {
         </View>
       </LinearGradient>
 
-      {top3.length > 0 && (
+      {hasPodium && (
         <View style={styles.podium}>
-          {[top3[1], top3[0], top3[2]].map((r, i) => {
-            if (!r) return <View key={`e${i}`} style={{ flex: 1 }} />;
-            const p = PODIUM[Math.min(r.rank, 3)];
-            const me = r.id === user?.uid;
+          {podium.map((group, i) => {
+            const rankNo = [2, 1, 3][i];
+            if (!group.length) return <View key={`e${rankNo}`} style={{ flex: 1 }} />;
+            const p = PODIUM[rankNo];
+            const meIn = group.some((r) => r.id === user?.uid);
+            const shown = group.slice(0, 2).map(nameOf).join(', ');
             return (
-              <View key={r.id} style={styles.podiumCol}>
+              <View key={rankNo} style={styles.podiumCol}>
                 <Text style={{ fontSize: 26 }}>{p.medal}</Text>
-                <Text style={[styles.podiumName, me && { color: Brand.primary }]} numberOfLines={1}>{me ? 'You' : r.fullName}</Text>
-                <Text style={styles.podiumPts}>{r.points} pts</Text>
+                <Text style={[styles.podiumName, meIn && { color: Brand.primary }]} numberOfLines={2}>
+                  {shown}{group.length > 2 ? ` +${group.length - 2}` : ''}
+                </Text>
+                <Text style={styles.podiumPts}>{group[0].points} pts{group.length > 1 ? ` · ${group.length} tied` : ''}</Text>
                 <View style={[styles.podiumBar, { height: p.h, backgroundColor: p.color }]}>
-                  <Text style={styles.podiumRank}>{r.rank}</Text>
+                  <Text style={styles.podiumRank}>{rankNo}</Text>
                 </View>
               </View>
             );
@@ -94,14 +103,14 @@ export default function LeaderboardScreen() {
           Earn points when event results are published: 🥇 {POINTS[1]} · 🥈 {POINTS[2]} · 🥉 {POINTS[3]} · participation {POINTS.participation}
         </Text>
       </View>
-      {rest.length > 0 && <Text style={styles.section}>TOP {TOP_N}</Text>}
+      {rows.length > 0 && <Text style={styles.section}>RANKINGS · TOP {TOP_N}</Text>}
     </View>
   );
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <FlatList
-        data={rest}
+        data={rows}
         keyExtractor={(i) => i.id}
         ListHeaderComponent={Header}
         contentContainerStyle={{ padding: 16, paddingBottom: 30 }}
@@ -110,7 +119,13 @@ export default function LeaderboardScreen() {
           const me = item.id === user?.uid;
           return (
             <View style={[styles.row, me && styles.rowMe]}>
-              <Text style={[styles.rank, me && { color: Brand.primary }]}>{item.rank}</Text>
+              {item.rank <= 3 ? (
+                <View style={[styles.medalBadge, { backgroundColor: PODIUM[item.rank].color }]}>
+                  <Text style={styles.medalBadgeText}>{item.rank}</Text>
+                </View>
+              ) : (
+                <Text style={[styles.rank, me && { color: Brand.primary }]}>{item.rank}</Text>
+              )}
               <View style={styles.avatar}><Text style={styles.avatarText}>{(item.fullName || '?').charAt(0).toUpperCase()}</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>{item.fullName}{me ? ' (you)' : ''}</Text>
@@ -156,6 +171,8 @@ const styles = StyleSheet.create({
   section: { fontSize: 12, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1, marginTop: 20, marginBottom: 10 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, padding: 12, borderRadius: Radius.md, marginBottom: 8, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
   rowMe: { borderColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  medalBadge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
+  medalBadgeText: { color: '#fff', fontWeight: '800', fontSize: 13 },
   rank: { width: 30, fontSize: 15, fontWeight: '800', color: Brand.textMuted },
   avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   avatarText: { color: Brand.primary, fontWeight: '800' },

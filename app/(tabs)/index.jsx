@@ -20,6 +20,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { useAnnouncementFeed } from '../../lib/announcementFeed';
+import { useMyRegistrations } from '../../lib/registrations';
 import { canPostAnnouncements } from '../../lib/announcements';
 import { getMyRank } from '../../lib/leaderboard';
 import { useReadState } from '../../lib/readState';
@@ -106,7 +107,6 @@ export default function HomeScreen() {
   const [featuredRaw, setFeaturedRaw] = useState([]);
   const [featuredIndex, setFeaturedIndex] = useState(0);
   const [loadingFeatured, setLoadingFeatured] = useState(true);
-  const [registrations, setRegistrations] = useState([]);
 
   // Posted announcements + automatic ones (starting soon / live / results).
   const { items: announcements, loading: loadingAnnouncements } = useAnnouncementFeed(user, now);
@@ -143,17 +143,9 @@ export default function HomeScreen() {
   const featuredEvents = useMemo(() => visibleFeatured(featuredRaw, now), [featuredRaw, now]);
   const activeFeatured = Math.min(featuredIndex, Math.max(0, featuredEvents.length - 1));
 
-  // All of my registrations (one simple query — no composite index needed).
-  // "Up Next" and the "My Events" strip are both derived from it on the device.
-  useEffect(() => {
-    if (!uid) return undefined;
-    const q = query(collection(db, 'registrations'), where('userId', '==', uid));
-    return onSnapshot(q, (snap) => {
-      setRegistrations(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }, (error) => {
-      console.error('Registrations error:', error);
-    });
-  }, [uid]);
+  // All of my registrations — my own and my teams'. "Up Next" and the "Joined" count
+  // are derived from it on the device.
+  const { items: registrations } = useMyRegistrations(uid);
 
   // My points, live: the moment results give me points the header updates.
   const [myPoints, setMyPoints] = useState(null);
@@ -200,7 +192,8 @@ export default function HomeScreen() {
   const unreadCount = announcements.filter((a) => isUnread(a, now)).length;
   const openFeedItem = (a) => {
     markRead(a.id, announcements.map((x) => x.id));
-    if (a.openCertificates) router.push('/myCertificates');
+    if (a.kind === 'invite') router.push('/myTeams');
+    else if (a.openCertificates) router.push('/myCertificates');
     else if (a.eventId) router.push(`/event/${a.eventId}`);
     else router.push('/announcements');
   };

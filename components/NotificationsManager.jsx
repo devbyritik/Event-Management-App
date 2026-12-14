@@ -1,6 +1,7 @@
 // Invisible component mounted once in the root layout. While a user is signed in it:
 //   - keeps the phone's "starting soon" reminders in sync with their registrations
 //   - shows a "Results are out" notification when a new certificate arrives
+//   - shows a "Team invite" notification when someone invites them to a team
 //   - opens the right screen when a notification is tapped
 // On sign-out it removes all scheduled reminders.
 import * as Notifications from 'expo-notifications';
@@ -10,8 +11,9 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { POSITION_META, toDate } from '../constants/rewards';
 import { db } from '../firebaseConfig';
+import { useMyRegistrations } from '../lib/registrations';
 import {
-  cancelAllEventReminders, configureNotifications, notifyNow, syncEventReminders,
+  CHANNELS, cancelAllEventReminders, configureNotifications, notifyNow, syncEventReminders,
 } from '../lib/notifications';
 
 const SUPPORTED = Platform.OS === 'android' || Platform.OS === 'ios';
@@ -24,6 +26,9 @@ export default function NotificationsManager({ uid }) {
 
   useEffect(() => { configureNotifications(); }, []);
 
+  // My registrations — my own and my teams' (live).
+  const { items: myRegs, loaded: regsLoaded } = useMyRegistrations(uid);
+
   // Reminders follow the user's registrations (live).
   useEffect(() => {
     if (!SUPPORTED) return undefined;
@@ -32,18 +37,10 @@ export default function NotificationsManager({ uid }) {
       return undefined;
     }
     hadUser.current = true;
-    let timer = null;
-    const unsub = onSnapshot(
-      query(collection(db, 'registrations'), where('userId', '==', uid)),
-      (snap) => {
-        const regs = snap.docs.map((d) => d.data());
-        clearTimeout(timer);
-        timer = setTimeout(() => syncEventReminders(regs), 800); // debounce bursts
-      },
-      (error) => console.warn('Reminder registrations error:', error?.message || error),
-    );
-    return () => { clearTimeout(timer); unsub(); };
-  }, [uid]);
+    if (!regsLoaded) return undefined;
+    const timer = setTimeout(() => syncEventReminders(myRegs), 800); // debounce bursts
+    return () => clearTimeout(timer);
+  }, [uid, myRegs, regsLoaded]);
 
   // "Results are out" — a NEW certificate for me appeared.
   useEffect(() => {
@@ -76,6 +73,39 @@ export default function NotificationsManager({ uid }) {
     return () => unsub();
   }, [uid]);
 
+  // "Team invite" — a NEW invitation for me appeared (existing ones at start-up are not news).
+  useEffect(() => {
+    if (!SUPPORTED || !uid) return undefined;
+    let first = true;
+    const announced = new Set();
+    const unsub = onSnapshot(
+      query(collection(db, 'teams'), where('invitedIds', 'array-contains', uid)),
+      (snap) => {
+        if (first) {
+          first = false;
+          snap.docs.forEach((d) => announced.add(d.id));
+          return;
+        }
+        snap.docChanges().forEach((ch) => {
+          if (ch.type !== 'added' || announced.has(ch.doc.id)) return;
+          announced.add(ch.doc.id);
+          const t = ch.doc.data();
+          notifyNow({
+            title: `👥 Team invite: ${t.teamName || 'a team'}`,
+            body: `${t.leaderName || 'A team leader'} invited you to join their team. Tap to accept or decline.`,
+            data: { kind: 'invite', screen: 'teams', teamId: ch.doc.id },
+            channel: CHANNELS.invites,
+          });
+        });
+        // Forget answered invitations so a new invite to the same team is announced again.
+        const live = new Set(snap.docs.map((d) => d.id));
+        [...announced].forEach((id) => { if (!live.has(id)) announced.delete(id); });
+      },
+      (error) => console.warn('Invite listener error:', error?.message || error),
+    );
+    return () => unsub();
+  }, [uid]);
+
   // Tapping a notification opens the event (or the certificates screen).
   useEffect(() => {
     if (!SUPPORTED || !uid) return undefined;
@@ -86,6 +116,7 @@ export default function NotificationsManager({ uid }) {
       handledResponse.current = id;
       const data = response.notification.request.content.data || {};
       if (data.screen === 'certificates') router.push('/myCertificates');
+      else if (data.screen === 'teams') router.push('/myTeams');
       else if (data.eventId) router.push(`/event/${data.eventId}`);
     };
     // The app may have been opened by tapping a notification.

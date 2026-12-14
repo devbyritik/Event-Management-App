@@ -1,5 +1,6 @@
-// Publish Results — pick 1st / 2nd / 3rd for an ended event, then issue
-// certificates (position or participation) and award leaderboard points.
+// Publish Results — pick 1st / 2nd / 3rd for an ended event, then issue certificates
+// (position or participation) and award leaderboard points. For team events a whole TEAM is
+// picked: every member gets that position's certificate, points and medal.
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
@@ -11,7 +12,7 @@ import { POINTS, POSITION_META } from '../../constants/rewards';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
-import { hasEventEnded, loadParticipants, publishResults } from '../../lib/results';
+import { hasEventEnded, loadEntries, publishResults } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import CertificateDesignPicker from '../../components/CertificateDesignPicker';
 import { takePendingPick } from '../../lib/certificateTemplates';
@@ -22,7 +23,7 @@ export default function PublishResultsScreen() {
   const router = useRouter();
 
   const [event, setEvent] = useState(null);
-  const [participants, setParticipants] = useState([]);
+  const [entries, setEntries] = useState([]);
   const [positions, setPositions] = useState({ 1: null, 2: null, 3: null });
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
@@ -55,7 +56,7 @@ export default function PublishResultsScreen() {
         if (!allowed) { setError('Only the event organizer or an admin can publish results.'); return; }
         if (e.resultsPublished) { setError('Results for this event are already published.'); return; }
         if (!hasEventEnded(e)) { setError('Results can be published after the event ends.'); return; }
-        setParticipants(await loadParticipants(e.id));
+        setEntries(await loadEntries(e.id));
       } catch (err) {
         console.error('Load results error:', err);
         setError('Could not load participants. ' + err.message);
@@ -65,14 +66,17 @@ export default function PublishResultsScreen() {
     })();
   }, [id, user]);
 
-  const positionOf = (uid) => [1, 2, 3].find((p) => positions[p] === uid) || null;
+  const positionOf = (regId) => [1, 2, 3].find((p) => positions[p] === regId) || null;
+  const entryLabel = (e) => (e ? (e.teamName ? `Team ${e.teamName}` : e.people[0]?.name || 'Participant') : '');
+  const peopleCount = new Set(entries.flatMap((e) => e.people.map((x) => x.userId))).size;
+  const isTeamEvent = entries.some((e) => e.type === 'Team');
 
-  const toggle = (uid, p) => {
+  const toggle = (regId, p) => {
     setPositions((prev) => {
       const next = { ...prev };
-      // A person can hold only one position.
-      [1, 2, 3].forEach((k) => { if (next[k] === uid) next[k] = null; });
-      if (prev[p] !== uid) next[p] = uid;
+      // A team / person can hold only one position.
+      [1, 2, 3].forEach((k) => { if (next[k] === regId) next[k] = null; });
+      if (prev[p] !== regId) next[p] = regId;
       return next;
     });
   };
@@ -86,10 +90,13 @@ export default function PublishResultsScreen() {
     if (design.mode === 'separate' && (!design.winner || !design.participation)) {
       return appAlert('Choose both designs', 'Select a design for winners and one for participants, or switch to “One for all”.', undefined, { type: 'warning' });
     }
-    const missing = [1, 2, 3].filter((p) => !positions[p] && participants.length >= p);
+    const missing = [1, 2, 3].filter((p) => !positions[p] && entries.length >= p);
     const lines = [
-      `${participants.length} participant${participants.length !== 1 ? 's' : ''} will receive a certificate.`,
-      ...[1, 2, 3].filter((p) => positions[p]).map((p) => `${POSITION_META[p].medal} ${participants.find((x) => x.userId === positions[p])?.name}`),
+      `${peopleCount} participant${peopleCount !== 1 ? 's' : ''} will receive a certificate.`,
+      ...[1, 2, 3].filter((p) => positions[p]).map((p) => {
+        const e = entries.find((x) => x.regId === positions[p]);
+        return `${POSITION_META[p].medal} ${entryLabel(e)}${e?.teamName ? ` — all ${e.people.length} members` : ''}`;
+      }),
       missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
       `\nDesign: ${design.mode === 'default' ? 'Default HeckFest certificate' : design.mode === 'single' ? 'Your design (one for all)' : 'Separate winner & participation designs'}`,
       '\nThis cannot be undone.',
@@ -103,7 +110,7 @@ export default function PublishResultsScreen() {
   const doPublish = async () => {
     setPublishing(true);
     try {
-      const { issued } = await publishResults({ event, participants, positions, actor: user, templateIds });
+      const { issued } = await publishResults({ event, entries, positions, actor: user, templateIds });
       appAlert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
       router.back();
     } catch (err) {
@@ -130,21 +137,33 @@ export default function PublishResultsScreen() {
   }
 
   const renderItem = ({ item }) => {
-    const pos = positionOf(item.userId);
+    const pos = positionOf(item.regId);
+    const team = !!item.teamName;
     return (
       <View style={[styles.row, pos && { borderColor: POSITION_META[pos].color, backgroundColor: POSITION_META[pos].bg }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{item.name}</Text>
-          <Text style={styles.meta}>{[item.instituteId, item.teamName ? `Team ${item.teamName}` : null].filter(Boolean).join(' · ') || item.type}</Text>
+          <Text style={styles.name}>{entryLabel(item)}</Text>
+          {team ? (
+            <Text style={styles.meta} numberOfLines={3}>
+              {item.people.length} member{item.people.length !== 1 ? 's' : ''} · {item.people.map((x) => x.name).join(', ')}
+            </Text>
+          ) : (
+            <Text style={styles.meta}>{[item.people[0]?.instituteId, item.people[0]?.orgName].filter(Boolean).join(' · ') || 'Individual'}</Text>
+          )}
+          {item.unlinked?.length ? (
+            <Text style={[styles.meta, { color: Brand.warning }]} numberOfLines={2}>
+              No account (no certificate): {item.unlinked.join(', ')}
+            </Text>
+          ) : null}
         </View>
         {[1, 2, 3].map((p) => {
-          const active = positions[p] === item.userId;
+          const active = positions[p] === item.regId;
           return (
             <TouchableOpacity
               key={p}
-              onPress={() => toggle(item.userId, p)}
+              onPress={() => toggle(item.regId, p)}
               style={[styles.medalBtn, active && { backgroundColor: POSITION_META[p].color, borderColor: POSITION_META[p].color }]}
-              accessibilityLabel={`Set ${item.name} as ${POSITION_META[p].label}`}
+              accessibilityLabel={`Set ${entryLabel(item)} as ${POSITION_META[p].label}`}
             >
               <Text style={[styles.medalText, active && { color: '#fff' }]}>{p}</Text>
             </TouchableOpacity>
@@ -158,21 +177,25 @@ export default function PublishResultsScreen() {
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       {header}
       <FlatList
-        data={participants}
-        keyExtractor={(i) => i.userId}
+        data={entries}
+        keyExtractor={(i) => i.regId}
         renderItem={renderItem}
         contentContainerStyle={{ padding: 16, paddingBottom: 24, flexGrow: 1 }}
         ListHeaderComponent={
           <View>
             <Text style={styles.title}>{event.title}</Text>
-            <Text style={styles.sub}>Tap 1, 2 or 3 to choose the winners. Everyone else gets a participation certificate.</Text>
+            <Text style={styles.sub}>
+              {isTeamEvent
+                ? 'Tap 1, 2 or 3 to choose the winning teams — every member of a team gets its position. Everyone else gets a participation certificate.'
+                : 'Tap 1, 2 or 3 to choose the winners. Everyone else gets a participation certificate.'}
+            </Text>
             <View style={styles.podium}>
               {[1, 2, 3].map((p) => {
-                const who = participants.find((x) => x.userId === positions[p]);
+                const who = entries.find((x) => x.regId === positions[p]);
                 return (
                   <View key={p} style={[styles.podiumSlot, { backgroundColor: POSITION_META[p].bg }]}>
                     <Text style={styles.podiumMedal}>{POSITION_META[p].medal}</Text>
-                    <Text style={[styles.podiumName, { color: who ? Brand.text : Brand.placeholder }]} numberOfLines={1}>{who ? who.name : 'Not set'}</Text>
+                    <Text style={[styles.podiumName, { color: who ? Brand.text : Brand.placeholder }]} numberOfLines={1}>{who ? entryLabel(who) : 'Not set'}</Text>
                     <Text style={[styles.podiumPts, { color: POSITION_META[p].color }]}>+{POINTS[p]} pts</Text>
                   </View>
                 );
@@ -183,7 +206,9 @@ export default function PublishResultsScreen() {
               <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each</Text>
             </View>
             <CertificateDesignPicker user={user} value={design} onChange={setDesign} />
-            <Text style={styles.section}>PARTICIPANTS ({participants.length})</Text>
+            <Text style={styles.section}>
+              {isTeamEvent ? `TEAMS & PARTICIPANTS (${entries.length} · ${peopleCount} people)` : `PARTICIPANTS (${peopleCount})`}
+            </Text>
           </View>
         }
         ListEmptyComponent={
@@ -195,8 +220,8 @@ export default function PublishResultsScreen() {
       />
       <View style={styles.footer}>
         <TouchableOpacity
-          style={[styles.publishBtn, (publishing || participants.length === 0) && { opacity: 0.5 }]}
-          disabled={publishing || participants.length === 0}
+          style={[styles.publishBtn, (publishing || entries.length === 0) && { opacity: 0.5 }]}
+          disabled={publishing || entries.length === 0}
           onPress={confirmPublish}
           activeOpacity={0.85}
         >

@@ -13,6 +13,8 @@ import { canManageDesigns } from '../../lib/certificateTemplates';
 import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
 import { getMyRank } from '../../lib/leaderboard';
+import { useMyRegistrations } from '../../lib/registrations';
+import { useMyTeams } from '../../lib/teams';
 import { appAlert } from '../../lib/dialog';
 
 // Colored rounded-square icon used in the profile menu rows.
@@ -37,18 +39,15 @@ const ProfileScreen = () => {
   const { user, loading } = useAuth();
   const router = useRouter();
 
-  const [teamCount, setTeamCount] = useState(0);
   const [certificateCount, setCertificateCount] = useState(0);
-  const [eventsJoinedCount, setEventsJoinedCount] = useState(0);
   const [rank, setRank] = useState(null);
   const uid = user?.uid;
+  const teamCount = useMyTeams(uid).teams.length;
+  const eventsJoinedCount = useMyRegistrations(uid).items.length;
 
   useEffect(() => {
     if (!user) return;
-    const unsubTeams = onSnapshot(query(collection(db, 'teams'), where('leaderId', '==', user.uid)), (s) => setTeamCount(s.size));
-    const unsubCerts = onSnapshot(query(collection(db, 'certificates'), where('userId', '==', user.uid)), (s) => setCertificateCount(s.size));
-    const unsubRegs = onSnapshot(query(collection(db, 'registrations'), where('userId', '==', user.uid)), (s) => setEventsJoinedCount(s.size));
-    return () => { unsubTeams(); unsubCerts(); unsubRegs(); };
+    return onSnapshot(query(collection(db, 'certificates'), where('userId', '==', user.uid)), (s) => setCertificateCount(s.size));
   }, [user]);
 
   // Refresh rank each time the tab is opened.

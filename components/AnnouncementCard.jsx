@@ -9,6 +9,7 @@ import { audienceIcon, audienceLabel, timeAgo } from '../lib/announcements';
 export const KIND = {
   starting: { icon: 'alarm', color: Brand.accentText, bg: Brand.accentSoft, tag: 'STARTING SOON', tagColor: Brand.accentText },
   live: { icon: 'radio', color: Brand.success, bg: Brand.successSoft, tag: 'LIVE', tagColor: Brand.success },
+  invite: { icon: 'people', color: Brand.primary, bg: Brand.primarySoft, tag: 'TEAM INVITE', tagColor: Brand.primary },
   results: { icon: 'trophy', color: '#B7791F', bg: '#FEF3C7', tag: 'RESULTS', tagColor: '#B7791F' },
   important: { icon: 'alert-circle', color: Brand.error, bg: Brand.errorSoft, tag: 'IMPORTANT', tagColor: Brand.error },
   normal: { icon: 'megaphone', color: Brand.primary, bg: Brand.primarySoft, tag: null },
@@ -46,7 +47,7 @@ export default function AnnouncementCard({ item, now, compact = false, unread = 
         <View style={styles.metaRow}>
           {item.auto ? (
             <Text style={styles.meta} numberOfLines={1}>
-              {item.kind === 'results' ? timeAgo(item.createdAt, now) : 'Reminder'}
+              {item.kind === 'results' || item.kind === 'invite' ? timeAgo(item.createdAt, now) : 'Reminder'}
             </Text>
           ) : (
             <>

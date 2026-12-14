@@ -59,17 +59,17 @@ export default function TicketsScreen() {
   // Registrations from before tickets existed: create the tickets once.
   useEffect(() => {
     if (loading || tried.current || !registration || !event || !user || tickets.length > 0) return;
-    if (endMs == null || ended) return;
+    if (endMs == null || ended || registration.userId !== user.uid) return; // only the registrant creates it
     tried.current = true;
     (async () => {
       setGenerating(true);
       try {
-        let team = null;
-        if (registration.type === 'Team') {
-          team = (await loadTeam(registration.teamId)) || { teamName: registration.teamName || '', members: [] };
+        let legacyTeam = null;
+        if (registration.type === 'Team' && !(registration.memberIds || []).length) {
+          legacyTeam = (await loadTeam(registration.teamId)) || { members: registration.teamMembers || [] };
         }
         const batch = writeBatch(db);
-        await addTicketsToBatch(batch, { event, registrationId, user, team });
+        await addTicketsToBatch(batch, { event, registration, user, legacyTeam });
         await batch.commit();
       } catch {
         setGenFailed(true);
@@ -152,7 +152,9 @@ export default function TicketsScreen() {
             <Text style={styles.genText}>
               {ended ? 'This event has ended — tickets are no longer issued.'
                 : genFailed ? 'The ticket could not be created. Check your connection and try again.'
-                  : 'No ticket yet.'}
+                  : registration.userId !== user?.uid
+                    ? `Your team leader (${registration.userName || 'the leader'}) needs to open this ticket once to create it.`
+                    : 'No ticket yet.'}
             </Text>
             {!ended && genFailed ? (
               <TouchableOpacity style={styles.retryBtn} onPress={retry}><Text style={styles.retryText}>Try again</Text></TouchableOpacity>

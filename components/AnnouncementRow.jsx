@@ -20,7 +20,7 @@ export default function AnnouncementRow({ item, now, unread = false, onPress }) 
         <Ionicons name={look.icon} size={14} color={look.color} />
       </View>
       <Text style={[styles.title, unread && styles.titleUnread]} numberOfLines={1}>{item.title}</Text>
-      <Text style={[styles.time, unread && { color: Brand.primary }]}>{item.auto && item.kind !== 'results' ? 'Reminder' : timeAgo(item.createdAt, now)}</Text>
+      <Text style={[styles.time, unread && { color: Brand.primary }]}>{item.auto && item.kind !== 'results' && item.kind !== 'invite' ? 'Reminder' : timeAgo(item.createdAt, now)}</Text>
       <Ionicons name="chevron-forward" size={14} color={Brand.placeholder} />
     </TouchableOpacity>
   );

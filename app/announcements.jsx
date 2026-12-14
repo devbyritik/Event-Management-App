@@ -20,6 +20,7 @@ import {
 } from '../lib/announcements';
 import { useAnnouncementFeed } from '../lib/announcementFeed';
 import { useReadState } from '../lib/readState';
+import { acceptTeamInvite, declineTeamInvite } from '../lib/teams';
 import { appAlert } from '../lib/dialog';
 
 function Composer({ visible, onClose, user }) {
@@ -173,6 +174,7 @@ export default function AnnouncementsScreen() {
   const { isUnread, markRead, markAllRead } = useReadState(user?.uid);
   const [filter, setFilter] = useState('all');
   const [openId, setOpenId] = useState(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
   const opened = openId ? items.find((a) => a.id === openId) || null : null; // closes itself if deleted
 
   const unreadItems = items.filter((a) => isUnread(a, now));
@@ -190,6 +192,36 @@ export default function AnnouncementsScreen() {
     setOpenId(null);
     if (item.openCertificates) router.push('/myCertificates');
     else if (item.eventId) router.push(`/event/${item.eventId}`);
+  };
+
+  // Team invitation: answer it right from the sheet.
+  const acceptInvite = async (item) => {
+    setInviteBusy(true);
+    try {
+      await acceptTeamInvite(item.teamId, user);
+      setOpenId(null);
+      appAlert('You joined the team', `You are now a member of "${item.teamName}".`, [
+        { text: 'OK', style: 'cancel' },
+        { text: 'View my teams', onPress: () => router.push('/myTeams') },
+      ], { type: 'success' });
+    } catch {
+      appAlert('Could not join', 'This invitation may have been cancelled, or the team is gone.');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+  const declineInvite = (item) => {
+    appAlert('Decline invitation?', `You won't join "${item.teamName}". ${item.leaderName || 'The leader'} can invite you again later.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Decline', style: 'destructive', onPress: async () => {
+          setInviteBusy(true);
+          try { await declineTeamInvite(item.teamId, user.uid); setOpenId(null); }
+          catch { appAlert('Error', 'Could not decline the invitation. Please try again.'); }
+          finally { setInviteBusy(false); }
+        },
+      },
+    ], { type: 'danger' });
   };
 
   const confirmMarkAll = () => {
@@ -264,7 +296,7 @@ export default function AnnouncementsScreen() {
                   ? 'Check your connection, and make sure the latest Firestore rules are published.'
                   : canPost
                     ? 'Post the first one to keep everyone in the loop.'
-                    : 'News from organisers, reminders for events you joined and your results will appear here.'}
+                    : 'News from organisers, team invitations, reminders for events you joined and your results will appear here.'}
               </Text>
             </View>
           )}
@@ -283,6 +315,9 @@ export default function AnnouncementsScreen() {
         onClose={() => setOpenId(null)}
         onOpenTarget={() => openTarget(opened)}
         onDelete={opened && !opened.auto && canDeleteAnnouncement(user, opened) ? () => confirmDelete(opened) : undefined}
+        onAccept={opened?.kind === 'invite' ? () => acceptInvite(opened) : undefined}
+        onDecline={opened?.kind === 'invite' ? () => declineInvite(opened) : undefined}
+        busy={inviteBusy}
       />
 
       {canPost && <Composer visible={composerOpen} onClose={() => setComposerOpen(false)} user={user} />}

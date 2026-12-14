@@ -2,7 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,8 @@ import useNow from '../../hooks/useNow';
 import { hasEventEnded } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
+import { entryRef } from '../../lib/registrations';
+import { isLegacyTeam, useMyTeams } from '../../lib/teams';
 
 // One labelled row (icon + label + value) in the Event Details card.
 const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
@@ -39,26 +41,20 @@ const EventDetailScreen = () => {
 
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isRegistered, setIsRegistered] = useState(false);
+  // The registration I'm part of (my own, or my team's) — null when not registered.
+  const [myRegId, setMyRegId] = useState(null);
+  const isRegistered = !!myRegId;
   const [isRegistering, setIsRegistering] = useState(false);
   const [isTeamModalVisible, setIsTeamModalVisible] = useState(false);
-  const [userTeams, setUserTeams] = useState([]);
+  const { teams: myTeams } = useMyTeams(user?.uid);
+  const userTeams = myTeams.filter((t) => t.leaderId === user?.uid);
+  const memberOnlyTeams = myTeams.filter((t) => t.leaderId !== user?.uid);
   const [hasCertificate, setHasCertificate] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   // Set when the user leaves to create a team from the team picker, so the
   // picker re-opens (with the new team in it) when they come back.
   const reopenTeamPicker = useRef(false);
   const now = useNow();
-
-  // Live list of the user's teams — a team created while this screen is open
-  // shows up in the picker straight away.
-  useEffect(() => {
-    if (!user) return;
-    const unsub = onSnapshot(query(collection(db, 'teams'), where('leaderId', '==', user.uid)), (snap) => {
-      setUserTeams(snap.docs.map((t) => ({ id: t.id, ...t.data() })));
-    }, (error) => console.error('Failed to load teams:', error));
-    return () => unsub();
-  }, [user]);
 
   useFocusEffect(useCallback(() => {
     if (reopenTeamPicker.current) {
@@ -80,22 +76,29 @@ const EventDetailScreen = () => {
     return () => unsub();
   }, [id]);
 
-  // Registration status, teams, certificate.
+  // Am I registered (myself, or as a member of a registered team)? Live, via my event entry;
+  // older registrations (made before entries existed) are found by their owner.
+  const uid = user?.uid;
   useEffect(() => {
-    if (!id || !user) return;
-    (async () => {
+    if (!id || !uid) return undefined;
+    return onSnapshot(entryRef(String(id), uid), async (snap) => {
+      if (snap.exists()) { setMyRegId(snap.data().registrationId); return; }
       try {
-        const regQuery = query(collection(db, 'registrations'), where('userId', '==', user.uid), where('eventId', '==', id));
-        const regSnapshot = await getDocs(regQuery);
-        if (!regSnapshot.empty) setIsRegistered(true);
-
-        const cert = await getDoc(doc(db, 'certificates', certificateId(String(id), user.uid)));
-        setHasCertificate(cert.exists());
-      } catch (error) {
-        console.error('Failed to fetch registration data:', error);
+        const legacy = await getDocs(query(collection(db, 'registrations'), where('userId', '==', uid), where('eventId', '==', String(id))));
+        setMyRegId(legacy.empty ? null : legacy.docs[0].id);
+      } catch {
+        setMyRegId(null);
       }
-    })();
-  }, [id, user, event?.resultsPublished]);
+    }, () => setMyRegId(null));
+  }, [id, uid]);
+
+  // My certificate (every team member gets their own).
+  useEffect(() => {
+    if (!id || !uid) return;
+    getDoc(doc(db, 'certificates', certificateId(String(id), uid)))
+      .then((c) => setHasCertificate(c.exists()))
+      .catch(() => setHasCertificate(false));
+  }, [id, uid, event?.resultsPublished]);
 
   const ended = hasEventEnded(event, now);
   const started = toDate(event?.startDate) ? toDate(event.startDate).getTime() <= now : false;
@@ -109,44 +112,95 @@ const EventDetailScreen = () => {
     else handleRegistration(null);
   };
 
-  // One registration per user per event: the doc id is `${eventId}_${uid}`,
-  // and the Firestore rules forbid overwriting it. Then one QR ticket per participant.
-  const handleRegistration = async (team) => {
+  // One registration per event per person:
+  //   registrations/{eventId}_{myUid}  — the registration (for a team: every member's account)
+  //   eventEntries/{eventId}_{uid}     — one per person, so nobody is registered twice
+  // Then the QR ticket (one per registration; a team ticket admits the whole team).
+  const handleRegistration = async (team, { skipPendingCheck = false } = {}) => {
+    const pending = team?.invites || [];
+    if (team && !isLegacyTeam(team) && pending.length && !skipPendingCheck) {
+      setIsTeamModalVisible(false);
+      const names = pending.map((p) => p.name).filter(Boolean);
+      appAlert('Invitations not accepted yet', `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''} ${pending.length !== 1 ? "haven't" : "hasn't"} accepted the invitation to "${team.teamName}". Only members who accepted will be registered, and they can't be added to this registration later.`, [
+        { text: 'Wait', style: 'cancel' },
+        { text: `Register ${team.memberIds.length} now`, onPress: () => handleRegistration(team, { skipPendingCheck: true }) },
+      ], { type: 'warning' });
+      return;
+    }
+    if (team && isLegacyTeam(team)) {
+      setIsTeamModalVisible(false);
+      appAlert('Update your team first', `Members of "${team.teamName}" must be linked to their HeckFest accounts before it can register.`, [
+        { text: 'Later', style: 'cancel' },
+        { text: 'Update team', onPress: () => router.push({ pathname: '/createTeam', params: { id: team.id } }) },
+      ], { type: 'warning' });
+      return;
+    }
     setIsRegistering(true);
     setIsTeamModalVisible(false);
     const registrationId = certificateId(event.id, user.uid);
+    const memberIds = team ? team.memberIds : [user.uid];
+    const teamMembers = team ? (team.members || []).map((m) => ({ uid: m.uid, name: m.name || 'Member' })) : [];
+
+    // Friendly checks first (the Firestore rules enforce the important parts).
     try {
-      await setDoc(doc(db, 'registrations', registrationId), {
-        userId: user.uid,
-        userName: user.fullName || '',
-        userInstituteId: user.instituteId || '',
-        eventId: event.id,
-        eventName: event.title,
-        eventStartDate: event.startDate || null,
-        eventEndDate: event.endDate || null,
-        location: event.location || '',
-        registrationDate: serverTimestamp(),
-        type: team ? 'Team' : 'Individual',
-        ...(team ? {
-          teamId: team.id,
-          teamName: team.teamName,
-          teamMembers: (team.members || []).map((m) => ({ name: m.name ?? '', contact: m.contact ?? '' })),
-        } : {}),
-      });
-      setIsRegistered(true);
+      const taken = [];
+      await Promise.all(memberIds.map(async (m) => {
+        const e = await getDoc(entryRef(event.id, m));
+        if (e.exists()) taken.push(m === user.uid ? 'You are' : `${teamMembers.find((x) => x.uid === m)?.name || 'A member'} is`);
+      }));
+      if (taken.length) {
+        setIsRegistering(false);
+        appAlert('Already registered', `${taken.join(', ')} already registered for this event${team ? ' (individually or with another team)' : ''}.`, undefined, { type: 'warning' });
+        return;
+      }
+      if (team && visibilityOf(event) === 'org') {
+        const outsiders = [];
+        await Promise.all(memberIds.map(async (m) => {
+          const u = await getDoc(doc(db, 'users', m));
+          if (!u.exists() || u.data().orgId !== event.orgId) outsiders.push(teamMembers.find((x) => x.uid === m)?.name || 'A member');
+        }));
+        if (outsiders.length) {
+          setIsRegistering(false);
+          appAlert('Members only event', `Only members of ${event.orgName} can take part. Not a member: ${outsiders.join(', ')}.`, undefined, { type: 'warning' });
+          return;
+        }
+      }
+    } catch {
+      // continue — the server checks again
+    }
+
+    const registration = {
+      userId: user.uid,
+      userName: user.fullName || '',
+      userInstituteId: user.instituteId || '',
+      eventId: event.id,
+      eventName: event.title,
+      eventStartDate: event.startDate || null,
+      eventEndDate: event.endDate || null,
+      location: event.location || '',
+      registrationDate: serverTimestamp(),
+      type: team ? 'Team' : 'Individual',
+      memberIds,
+      ...(team ? { teamId: team.id, teamName: team.teamName, teamMembers } : {}),
+    };
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'registrations', registrationId), registration);
+      memberIds.forEach((m) => batch.set(entryRef(event.id, m), { eventId: event.id, uid: m, registrationId }));
+      await batch.commit();
     } catch (error) {
-      appAlert('Error', error.code === 'permission-denied'
-        ? 'You are already registered, or registration for this event is closed.'
-        : 'Registration failed. Please try again.');
+      appAlert('Could not register', error.code === 'permission-denied'
+        ? 'You or a team member may already be registered, the team changed, or registration for this event is closed.'
+        : 'Registration failed. Please check your connection and try again.', undefined, { type: 'error' });
       setIsRegistering(false);
       return;
     }
 
-    // Entry tickets. If this fails the registration still stands — the ticket screen
-    // creates them on first open.
+    // Entry ticket. If this fails the registration still stands — the ticket screen
+    // creates it on first open.
     try {
       const batch = writeBatch(db);
-      await addTicketsToBatch(batch, { event, registrationId, user, team });
+      await addTicketsToBatch(batch, { event, registration: { ...registration, id: registrationId }, user });
       await batch.commit();
     } catch {
       // retried from the ticket screen
@@ -155,9 +209,9 @@ const EventDetailScreen = () => {
     appAlert(
       'Registered 🎉',
       team
-        ? `Team "${team.teamName}" has been registered! Every member has a QR entry ticket — open "View tickets" to show or share them.`
+        ? `Team "${team.teamName}" is registered! All ${memberIds.length} members can open the team QR ticket from their own phone.`
         : 'You have registered for this event! Show your QR ticket at the entrance.',
-      [{ text: 'Later', style: 'cancel' }, { text: team ? 'View tickets' : 'View ticket', onPress: () => router.push(`/tickets/${registrationId}`) }],
+      [{ text: 'Later', style: 'cancel' }, { text: team ? 'View team ticket' : 'View ticket', onPress: () => router.push(`/tickets/${registrationId}`) }],
       { type: 'success' },
     );
   };
@@ -223,8 +277,14 @@ const EventDetailScreen = () => {
               <View key={p} style={[styles.winnerRow, { backgroundColor: POSITION_META[p].bg }]}>
                 <Text style={{ fontSize: 22 }}>{POSITION_META[p].medal}</Text>
                 <View style={{ marginLeft: 10, flex: 1 }}>
-                  <Text style={styles.winnerName}>{results[p].name}{results[p].userId === user?.uid ? ' (you)' : ''}</Text>
-                  <Text style={[styles.winnerPos, { color: POSITION_META[p].color }]}>{POSITION_META[p].label}{results[p].teamName ? ` · ${results[p].teamName}` : ''}</Text>
+                  <Text style={styles.winnerName}>
+                    {results[p].teamName ? `Team ${results[p].teamName}` : results[p].name}
+                    {results[p].userId === user?.uid || (results[p].memberIds || []).includes(user?.uid) ? ' (you)' : ''}
+                  </Text>
+                  {results[p].teamName && (results[p].memberNames || []).length ? (
+                    <Text style={styles.winnerMembers}>{results[p].memberNames.join(' · ')}</Text>
+                  ) : null}
+                  <Text style={[styles.winnerPos, { color: POSITION_META[p].color }]}>{POSITION_META[p].label}</Text>
                 </View>
               </View>
             ))}
@@ -267,7 +327,7 @@ const EventDetailScreen = () => {
         {event.status === 'approved' && isRegistered && (
           <TouchableOpacity
             style={styles.ticketButton}
-            onPress={() => router.push(`/tickets/${certificateId(event.id, user.uid)}`)}
+            onPress={() => router.push(`/tickets/${myRegId}`)}
             activeOpacity={0.85}
           >
             <Ionicons name="qr-code-outline" size={20} color={Brand.onPrimary} />
@@ -299,7 +359,7 @@ const EventDetailScreen = () => {
           <View style={[styles.modalContent, { paddingBottom: 30 + insets.bottom }]}>
             <View style={styles.modalHandle} />
             <Text style={styles.modalTitle}>Select a Team</Text>
-            <Text style={styles.modalSubtitle}>Choose which team to register for this event.</Text>
+            <Text style={styles.modalSubtitle}>Choose which of your teams to register. Every member gets the team ticket, and their own certificate and points.</Text>
             {userTeams.length > 0 ? (
               <FlatList
                 data={userTeams}
@@ -310,18 +370,32 @@ const EventDetailScreen = () => {
                     <View style={styles.teamIcon}><Ionicons name="people" size={18} color={Brand.primary} /></View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.teamName}>{item.teamName}</Text>
-                      <Text style={styles.teamMembers} numberOfLines={1}>
-                        {(item.members || []).length} member{(item.members || []).length !== 1 ? 's' : ''}
-                        {(item.members || []).length ? ` · ${(item.members || []).map((m) => m.name).join(', ')}` : ''}
-                      </Text>
+                      {isLegacyTeam(item) ? (
+                        <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>Update members to register this team</Text>
+                      ) : (
+                        <Text style={styles.teamMembers} numberOfLines={1}>
+                          {(item.members || []).length} member{(item.members || []).length !== 1 ? 's' : ''}
+                          {` · ${(item.members || []).map((m) => m.name).join(', ')}`}
+                        </Text>
+                      )}
+                      {!isLegacyTeam(item) && (item.invites || []).length ? (
+                        <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>
+                          {(item.invites || []).length} invitation{(item.invites || []).length !== 1 ? 's' : ''} not accepted yet
+                        </Text>
+                      ) : null}
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
                   </TouchableOpacity>
                 )}
               />
             ) : (
-              <Text style={styles.noTeamsText}>You have no teams. Please create one first.</Text>
+              <Text style={styles.noTeamsText}>You don&apos;t lead any team yet. Create one with other HeckFest members.</Text>
             )}
+            {memberOnlyTeams.length ? (
+              <Text style={styles.memberHint}>
+                You are a member of {memberOnlyTeams.map((t) => t.teamName).join(', ')}. Only a team&apos;s leader can register it.
+              </Text>
+            ) : null}
             <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); reopenTeamPicker.current = true; router.push('/createTeam'); }}>
               <Ionicons name="add" size={18} color={Brand.onPrimary} />
               <Text style={styles.modalButtonText}>Create New Team</Text>
@@ -383,6 +457,8 @@ const styles = StyleSheet.create({
   teamIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   teamName: { fontSize: 16, fontWeight: '600', color: Brand.text },
   teamMembers: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
+  winnerMembers: { fontSize: 12.5, color: Brand.textMuted, marginTop: 2 },
+  memberHint: { fontSize: 12.5, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 6 },
   noTeamsText: { textAlign: 'center', fontSize: 15, color: Brand.textSubtle, marginVertical: 20 },
   modalButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, padding: 15, borderRadius: Radius.md, alignItems: 'center', marginTop: 10 },
   modalButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700', marginLeft: 4 },

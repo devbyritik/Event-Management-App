@@ -15,7 +15,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { appAlert } from '../../lib/dialog';
-import { ROW_LABEL, buildParticipantRows, exportParticipantRows, loadProfiles } from '../../lib/participants';
+import { ROW_LABEL, buildParticipantRows, exportParticipantRows, loadProfiles, profileIdsOf } from '../../lib/participants';
 import { eventTicketsQuery } from '../../lib/tickets';
 
 export default function ParticipantsScreen() {
@@ -68,7 +68,7 @@ export default function ParticipantsScreen() {
 
   // Registrants' profiles (phone, email, department…) — loaded once per person.
   const [profiles, setProfiles] = useState({});
-  const uidKey = [...new Set(registrations.map((r) => r.userId).filter(Boolean))].sort().join(',');
+  const uidKey = [...new Set(profileIdsOf(registrations).filter(Boolean))].sort().join(',');
   useEffect(() => {
     if (!uidKey) return;
     let alive = true;
