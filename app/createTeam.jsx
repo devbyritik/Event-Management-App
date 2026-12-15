@@ -24,8 +24,13 @@ export default function CreateTeamScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const navigation = useNavigation();
-  const { id } = useLocalSearchParams();
+  const { id, maxSize, minSize, eventName } = useLocalSearchParams();
   const teamId = typeof id === 'string' && id ? id : null;
+  // Opened from an event's team picker: that event's team size applies here.
+  const eventMax = Number(maxSize);
+  const eventMin = Number(minSize);
+  const limit = Number.isInteger(eventMax) && eventMax >= 1 ? Math.min(MAX_TEAM, eventMax) : MAX_TEAM;
+  const forEvent = limit < MAX_TEAM || (Number.isInteger(eventMin) && eventMin > 1);
   const uid = user?.uid;
 
   const [teamName, setTeamName] = useState('');
@@ -104,12 +109,14 @@ export default function CreateTeamScreen() {
   }, [term, uid]);
 
   const total = 1 + members.length + invited.length; // you + members + pending invitations
-  const full = total >= MAX_TEAM;
+  const full = total >= limit;
   const inTeam = (id2) => members.some((m) => m.uid === id2) || invited.some((m) => m.uid === id2);
   const addMember = (p) => {
     if (inTeam(p.uid)) return;
     if (full) {
-      appAlert('Team is full', `A team can have at most ${MAX_TEAM} people (members + pending invitations), including you.`);
+      appAlert('Team is full', limit < MAX_TEAM
+        ? `${eventName ? `"${eventName}"` : 'This event'} allows at most ${limit} people per team (members + pending invitations), including you.`
+        : `A team can have at most ${MAX_TEAM} people (members + pending invitations), including you.`);
       return;
     }
     setInvited((list) => [...list, { uid: p.uid, name: p.name, orgName: p.orgName || '' }]);
@@ -176,6 +183,25 @@ export default function CreateTeamScreen() {
         />
         {nameError ? <Text style={styles.fieldError}>{nameError}</Text> : null}
 
+        {forEvent ? (
+          <View style={styles.eventBox}>
+            <Ionicons name="people-circle-outline" size={20} color={Brand.primary} />
+            <Text style={styles.eventBoxText}>
+              {eventName ? `For "${eventName}": ` : 'For this event: '}
+              {Number.isInteger(eventMin) && eventMin > 1
+                ? (eventMin === limit ? `exactly ${limit} people per team` : `${eventMin}–${limit} people per team`)
+                : `up to ${limit} people per team`}
+              , including you. Only members who accept their invitation count.
+            </Text>
+          </View>
+        ) : null}
+
+        {total > limit ? (
+          <Text style={[styles.fieldError, { marginTop: 12 }]}>
+            This team has {total} people, more than the {limit} this event allows. Remove {total - limit} to register it.
+          </Text>
+        ) : null}
+
         {missing.length ? (
           <View style={styles.warnBox}>
             <View style={styles.warnHead}>
@@ -195,7 +221,7 @@ export default function CreateTeamScreen() {
 
         <View style={styles.sectionRow}>
           <Text style={styles.section}>Members</Text>
-          <Text style={styles.sectionCount}>{total}/{MAX_TEAM}</Text>
+          <Text style={[styles.sectionCount, total > limit && { color: Brand.error }]}>{total}/{limit}</Text>
         </View>
 
         <View style={styles.memberRow}>
@@ -287,7 +313,7 @@ export default function CreateTeamScreen() {
             )}
           </>
         ) : (
-          <Text style={styles.hint}>The team is full ({MAX_TEAM} people, including pending invitations).</Text>
+          <Text style={styles.hint}>The team is full ({limit} people, including pending invitations).</Text>
         )}
       </ScrollView>
 
@@ -313,6 +339,8 @@ const styles = StyleSheet.create({
   input: { backgroundColor: Brand.surface, paddingHorizontal: 14, paddingVertical: 13, borderRadius: Radius.md, fontSize: 15.5, color: Brand.text, borderWidth: 1.5, borderColor: Brand.inputBorder },
   inputError: { borderColor: Brand.error },
   fieldError: { color: Brand.error, fontSize: 12.5, marginTop: 6 },
+  eventBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: Brand.primarySoft, borderRadius: Radius.md, padding: 12, marginTop: 16 },
+  eventBoxText: { flex: 1, fontSize: 13, color: Brand.primaryDark, lineHeight: 19, fontWeight: '600' },
   warnBox: { backgroundColor: Brand.warningSoft, borderRadius: Radius.md, padding: 12, marginTop: 16 },
   warnHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   warnTitle: { fontWeight: '800', color: Brand.warning, fontSize: 14 },

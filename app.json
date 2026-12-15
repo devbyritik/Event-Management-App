@@ -46,6 +46,12 @@
         }
       ],
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "HeckFest uses your location to centre the map when you pin an event venue."
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "HeckFest uses the camera to scan participants' QR entry tickets.",

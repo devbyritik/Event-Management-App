@@ -18,6 +18,8 @@ import { canReviewRequests, isHead, isOrgAdmin, isSysAdmin, normalizeRole } from
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
+import { hasGeo, openInMaps } from '../lib/places';
+import { teamSizeLabel } from '../lib/teams';
 
 const STATUS = {
   pending: { label: 'PENDING', color: Brand.warning, bg: Brand.warningSoft, icon: 'time-outline' },
@@ -147,7 +149,12 @@ export default function EventRequestsScreen() {
             <Text style={styles.description}>{item.description}</Text>
             <View style={styles.detailGrid}>
               <Text style={styles.detail}><Text style={styles.detailKey}>Venue: </Text>{item.location}</Text>
-              <Text style={styles.detail}><Text style={styles.detailKey}>Type: </Text>{item.type}</Text>
+              <Text style={styles.detail}><Text style={styles.detailKey}>Type: </Text>{item.type === 'Team' ? `Team · ${teamSizeLabel(item)}` : item.type}</Text>
+              {hasGeo(item) ? (
+                <Text style={[styles.detail, { color: Brand.primary }]} onPress={() => openInMaps(item.geo, item.location)}>
+                  <Text style={styles.detailKey}>Pinned: </Text>{item.geo.address || 'Open map'} ↗
+                </Text>
+              ) : null}
               <Text style={styles.detail}><Text style={styles.detailKey}>Fee: </Text>{item.fee > 0 ? `₹${item.fee}` : 'Free'}</Text>
               <Text style={styles.detail}><Text style={styles.detailKey}>Ends: </Text>{formatDateTime(item.endDate)}</Text>
               {item.maxParticipants ? <Text style={styles.detail}><Text style={styles.detailKey}>Expected: </Text>{item.maxParticipants}</Text> : null}

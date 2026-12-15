@@ -1,0 +1,496 @@
+// Full-screen venue picker.
+//  - Opens at the phone's CURRENT LOCATION (asks for permission), with a blue "you are here" dot.
+//  - "Use my current location" button any time.
+//  - Search by name: suggestions while typing; the keyboard's Search button (or "Search
+//    everywhere") asks every search service + the phone's own address finder.
+//  - Or drag the map so the pin sits on the venue.
+// Returns { lat, lng, address, name } through onPick.
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Linking, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+import { Brand, Radius, Shadow } from '../constants/brand';
+import { appAlert } from '../lib/dialog';
+import {
+  DEFAULT_CENTER, formatCoords, getCurrentLocation, getLastKnownLocation, mapHtml, mapSource,
+  reverseGeocode, searchPlaces, searchPlacesEverywhere,
+} from '../lib/places';
+
+const isWeb = Platform.OS === 'web';
+
+const near = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 0.00015 && Math.abs(a.lng - b.lng) < 0.00015;
+
+function distanceLabel(from, to) {
+  if (!from || !to) return '';
+  const R = 6371;
+  const dLat = ((to.lat - from.lat) * Math.PI) / 180;
+  const dLng = ((to.lng - from.lng) * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos((from.lat * Math.PI) / 180) * Math.cos((to.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  const km = 2 * R * Math.asin(Math.sqrt(x));
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return km < 100 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+}
+
+const LOC_MESSAGES = {
+  denied: 'Location permission is off, so the map can’t start where you are. Search for the venue or drag the map.',
+  off: 'Your phone’s location (GPS) is turned off. Turn it on, or search for the venue.',
+  unavailable: 'Couldn’t find your location right now. Search for the venue or drag the map.',
+};
+
+function PickerBody({ initial, onClose, onPick }) {
+  const webRef = useRef(null);
+  const ready = useRef(false);
+  const started = useRef(false);
+  const meRef = useRef(null);
+  const start = initial ? { lat: initial.lat, lng: initial.lng, zoom: 17 } : DEFAULT_CENTER;
+  const centerRef = useRef(start);
+  const expectMove = useRef(null); // a move we caused ourselves — its address is already known
+  const searchTimer = useRef(null);
+  const searchAbort = useRef(null);
+  const lookupTimer = useRef(null);
+  const lookupAbort = useRef(null);
+
+  const [map, setMap] = useState(() => ({ key: 0, html: mapHtml({ ...start, mode: 'picker' }) }));
+  const [mapStatus, setMapStatus] = useState('loading'); // loading | ok | offline
+  const [me, setMe] = useState(null);
+  const [locStatus, setLocStatus] = useState(initial ? 'idle' : 'locating'); // idle | locating | ok | denied | off | unavailable
+  const [place, setPlace] = useState(initial
+    ? { lat: initial.lat, lng: initial.lng, name: String(initial.address || '').split(',')[0] || 'Pinned location', detail: String(initial.address || '').split(',').slice(1).join(',').trim(), address: initial.address || '' }
+    : null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchedAll, setSearchedAll] = useState(false);
+  const [searchError, setSearchError] = useState('');
+
+  useEffect(() => () => {
+    clearTimeout(searchTimer.current);
+    clearTimeout(lookupTimer.current);
+    searchAbort.current?.abort();
+    lookupAbort.current?.abort();
+  }, []);
+
+  const run = (js) => { if (ready.current) webRef.current?.injectJavaScript(`${js}; true;`); };
+  const moveMap = (lat, lng, zoom = 17) => run(`window.setView && window.setView(${lat}, ${lng}, ${zoom})`);
+  const showMeDot = (loc) => run(`window.showMe && window.showMe(${loc.lat}, ${loc.lng}, ${Number(loc.accuracy) || 0})`);
+
+  // ---------- address of the point under the pin ----------
+  const lookup = (lat, lng, delay = 450) => {
+    clearTimeout(lookupTimer.current);
+    lookupAbort.current?.abort();
+    setLookingUp(true);
+    lookupTimer.current = setTimeout(async () => {
+      const ctrl = new AbortController();
+      lookupAbort.current = ctrl;
+      try {
+        const p = await reverseGeocode(lat, lng, { signal: ctrl.signal });
+        setPlace({ ...p, lat, lng });
+      } catch (e) {
+        if (e?.name !== 'AbortError') setPlace({ lat, lng, name: 'Pinned location', detail: formatCoords(lat, lng), address: formatCoords(lat, lng) });
+      } finally {
+        if (lookupAbort.current === ctrl) setLookingUp(false);
+      }
+    }, delay);
+  };
+
+  // Put the pin on a point we chose (search result / my location) and fill in its address.
+  const pinAt = (lat, lng, zoom, knownPlace) => {
+    expectMove.current = { lat, lng };
+    centerRef.current = { lat, lng, zoom };
+    moveMap(lat, lng, zoom);
+    if (knownPlace) {
+      clearTimeout(lookupTimer.current);
+      lookupAbort.current?.abort();
+      setLookingUp(false);
+      setPlace(knownPlace);
+    } else {
+      lookup(lat, lng, 0);
+    }
+  };
+
+  // ---------- my location ----------
+  const goToMyLocation = async ({ auto = false } = {}) => {
+    Keyboard.dismiss();
+    setLocStatus('locating');
+    if (auto) {
+      // Start near the user straight away if the phone already knows roughly where they are.
+      const quick = await getLastKnownLocation();
+      if (quick) {
+        meRef.current = quick;
+        setMe(quick);
+        showMeDot(quick);
+        pinAt(quick.lat, quick.lng, 16);
+      }
+    }
+    const res = await getCurrentLocation({ ask: true });
+    if (res.status === 'ok') {
+      meRef.current = res;
+      setMe(res);
+      showMeDot(res);
+      setLocStatus('ok');
+      pinAt(res.lat, res.lng, 17);
+      return;
+    }
+    setLocStatus(meRef.current ? 'ok' : res.status);
+    if (auto) return; // the banner explains it
+    if (res.status === 'denied') {
+      appAlert('Allow location access', res.canAskAgain
+        ? 'HeckFest needs your location to put the pin where you are.'
+        : 'Location access is turned off for this app. Turn it on in Settings, or search for the venue instead.', res.canAskAgain ? undefined : [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      ], { type: 'warning' });
+    } else if (res.status === 'off') {
+      appAlert('Turn on location', 'Your phone’s location (GPS) is off. Turn it on from the quick settings, then tap “Use my current location” again.', undefined, { type: 'warning' });
+    } else {
+      appAlert('Location unavailable', 'Couldn’t get your location. Move to an open area or search for the venue instead.', undefined, { type: 'warning' });
+    }
+  };
+
+  // ---------- search ----------
+  const nearPoint = () => meRef.current || (centerRef.current.zoom >= 9 ? centerRef.current : null);
+
+  const doSearch = (text, everywhere) => {
+    clearTimeout(searchTimer.current);
+    searchAbort.current?.abort();
+    const ctrl = new AbortController();
+    searchAbort.current = ctrl;
+    setSearching(true);
+    setSearchError('');
+    const fn = everywhere ? searchPlacesEverywhere : searchPlaces;
+    fn(text, { near: nearPoint(), signal: ctrl.signal })
+      .then((found) => {
+        if (searchAbort.current !== ctrl) return;
+        setResults(found);
+        setSearchedAll(everywhere);
+        if (!found.length) {
+          setSearchError(everywhere
+            ? 'No place found with that name. Try a shorter name with the city (e.g. “DPG Gurugram”), drag the map to the spot, or paste a Google Maps link (in Google Maps: Share → Copy link).'
+            : 'No quick match. Press Search on the keyboard to look everywhere.');
+        }
+      })
+      .catch((e) => {
+        if (e?.name === 'AbortError' || searchAbort.current !== ctrl) return;
+        setResults([]);
+        setSearchError(e?.message && /Google Maps link/.test(e.message)
+          ? e.message
+          : 'Search is not available right now. Check your internet connection and try again.');
+      })
+      .finally(() => { if (searchAbort.current === ctrl) setSearching(false); });
+  };
+
+  const onSearchChange = (text) => {
+    setQuery(text);
+    setSearchError('');
+    setSearchedAll(false);
+    clearTimeout(searchTimer.current);
+    searchAbort.current?.abort();
+    if (text.trim().length < 2) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    searchTimer.current = setTimeout(() => doSearch(text, false), 350);
+  };
+
+  const searchEverywhere = () => {
+    if (query.trim().length < 2) return;
+    Keyboard.dismiss();
+    doSearch(query, true);
+  };
+
+  const clearSearch = () => {
+    clearTimeout(searchTimer.current);
+    searchAbort.current?.abort();
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setSearchedAll(false);
+    setSearchError('');
+  };
+
+  const choose = (p) => {
+    Keyboard.dismiss();
+    setResults([]);
+    setSearchError('');
+    setQuery(p.name);
+    pinAt(p.lat, p.lng, 17, p);
+  };
+
+  // ---------- map messages ----------
+  const onMessage = (e) => {
+    let msg;
+    try { msg = JSON.parse(e.nativeEvent.data); } catch { return; }
+    if (msg.type === 'ready') {
+      ready.current = true;
+      if (meRef.current) showMeDot(meRef.current);
+      if (!initial && !started.current) {
+        started.current = true;
+        goToMyLocation({ auto: true });
+      }
+    } else if (msg.type === 'tiles' || msg.type === 'online') {
+      setMapStatus('ok');
+    } else if (msg.type === 'offline') {
+      setMapStatus('offline');
+    } else if (msg.type === 'movestart') {
+      if (!expectMove.current) setLookingUp(true);
+    } else if (msg.type === 'move') {
+      centerRef.current = { lat: msg.lat, lng: msg.lng, zoom: msg.zoom };
+        if (near(expectMove.current, msg)) {
+        expectMove.current = null;
+        return;
+      }
+      expectMove.current = null;
+      lookup(msg.lat, msg.lng);
+    }
+  };
+
+  // Rebuild the map (after a crash, or Retry when the page itself failed).
+  const reloadMap = () => {
+    ready.current = false;
+    setMapStatus('loading');
+    setMap((m) => ({ key: m.key + 1, html: mapHtml({ ...centerRef.current, zoom: Math.max(centerRef.current.zoom || 16, 5), mode: 'picker' }) }));
+  };
+
+  const retryMap = () => {
+    setMapStatus('loading');
+    if (ready.current) run('window.retryTiles && window.retryTiles()');
+    else reloadMap();
+  };
+
+  const confirm = () => {
+    if (!place) return;
+    onPick({ lat: place.lat, lng: place.lng, name: place.name || '', address: place.address || formatCoords(place.lat, place.lng) });
+  };
+
+  const canConfirm = !!place && !lookingUp;
+  const showResults = results.length > 0 || !!searchError || (searching && query.trim().length >= 2);
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close">
+          <Ionicons name="arrow-back" size={22} color={Brand.text} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Pick the venue</Text>
+      </View>
+
+      <View style={styles.mapWrap}>
+        {isWeb ? (
+          <View style={styles.webNote}>
+            <Ionicons name="map-outline" size={34} color={Brand.primary} />
+            <Text style={styles.webNoteText}>The map is shown in the HeckFest app. Here, search for the place above and pick it from the list.</Text>
+          </View>
+        ) : (
+          <WebView
+            key={map.key}
+            ref={webRef}
+            source={mapSource(map.html)}
+            originWhitelist={['*']}
+            onMessage={onMessage}
+            javaScriptEnabled
+            domStorageEnabled
+            cacheEnabled
+            setSupportMultipleWindows={false}
+            overScrollMode="never"
+            bounces={false}
+            scrollEnabled={false}
+            style={styles.map}
+            containerStyle={styles.map}
+            onError={() => setMapStatus('offline')}
+            onRenderProcessGone={reloadMap}
+            onContentProcessDidTerminate={reloadMap}
+          />
+        )}
+
+        {!isWeb && mapStatus === 'loading' ? (
+          <View style={styles.mapLoading} pointerEvents="none">
+            <ActivityIndicator color={Brand.primary} />
+            <Text style={styles.mapLoadingText}>Loading map…</Text>
+          </View>
+        ) : null}
+
+        {!isWeb && mapStatus === 'offline' ? (
+          <View style={styles.mapOffline}>
+            <Ionicons name="cloud-offline-outline" size={28} color={Brand.error} />
+            <Text style={styles.mapOfflineTitle}>Can’t load the map</Text>
+            <Text style={styles.mapOfflineText}>Check your internet connection. You can still search for the venue above.</Text>
+            <TouchableOpacity style={styles.retryBtn} onPress={retryMap}>
+              <Ionicons name="refresh" size={16} color="#fff" />
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Search box + results, floating over the map */}
+        <View style={styles.searchArea}>
+          <View style={styles.searchBox}>
+            <Ionicons name="search" size={18} color={Brand.textSubtle} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search a place or paste a Google Maps link"
+              placeholderTextColor={Brand.placeholder}
+              value={query}
+              onChangeText={onSearchChange}
+              onSubmitEditing={searchEverywhere}
+              returnKeyType="search"
+              autoCorrect={false}
+              selectionColor={Brand.primary}
+            />
+            {searching ? <ActivityIndicator size="small" color={Brand.primary} /> : query ? (
+              <TouchableOpacity onPress={clearSearch} hitSlop={10} accessibilityLabel="Clear search">
+                <Ionicons name="close-circle" size={18} color={Brand.placeholder} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {showResults ? (
+            <View style={styles.results}>
+              {results.some((r) => r.similar) && !results.some((r) => !r.similar && r.source !== 'phone') ? (
+                <Text style={styles.similarNote}>No exact match for “{query.trim()}”. These have a similar name, so check the pin and drag the map if needed. For an exact point, paste a Google Maps link.</Text>
+              ) : null}
+              {results.length ? (
+                <FlatList
+                  data={results}
+                  keyExtractor={(p) => p.id}
+                  keyboardShouldPersistTaps="handled"
+                  style={{ maxHeight: 290 }}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity style={styles.resultRow} onPress={() => choose(item)}>
+                      <View style={styles.resultIcon}><Ionicons name="location" size={16} color={Brand.primary} /></View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
+                        {item.detail ? <Text style={styles.resultDetail} numberOfLines={2}>{item.detail}</Text> : null}
+                        {item.similar || item.source === 'phone' ? (
+                          <View style={[styles.tag, item.source === 'phone' && styles.tagPhone]}>
+                            <Text style={[styles.tagText, item.source === 'phone' && styles.tagPhoneText]}>
+                              {item.source === 'phone' ? 'Found by your phone’s maps' : 'Closest match · check the pin'}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {me ? <Text style={styles.resultDist}>{distanceLabel(me, item)}</Text> : null}
+                    </TouchableOpacity>
+                  )}
+                />
+              ) : searchError ? (
+                <Text style={styles.searchError}>{searchError}</Text>
+              ) : (
+                <Text style={styles.searchError}>Searching…</Text>
+              )}
+              {!searchedAll && query.trim().length >= 2 && !searching ? (
+                <TouchableOpacity style={styles.moreRow} onPress={searchEverywhere}>
+                  <Ionicons name="globe-outline" size={16} color={Brand.primary} />
+                  <Text style={styles.moreText} numberOfLines={1}>Search everywhere for “{query.trim()}”</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : null}
+
+          {!showResults && LOC_MESSAGES[locStatus] ? (
+            <View style={styles.locBanner}>
+              <Ionicons name="navigate-circle-outline" size={18} color={Brand.warning} />
+              <Text style={styles.locBannerText}>{LOC_MESSAGES[locStatus]}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {!isWeb && (
+          <TouchableOpacity style={styles.myLocBtn} onPress={() => goToMyLocation()} accessibilityLabel="Go to my current location">
+            {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="locate" size={22} color={Brand.primary} />}
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <View style={styles.sheet}>
+        <View style={styles.placeRow}>
+          <View style={styles.placeIcon}><Ionicons name="location" size={20} color={Brand.accent} /></View>
+          <View style={{ flex: 1 }}>
+            {lookingUp ? (
+              <Text style={styles.placeDetail}>Finding the address…</Text>
+            ) : place ? (
+              <>
+                <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
+                <Text style={styles.placeDetail} numberOfLines={2}>{place.detail || formatCoords(place.lat, place.lng)}</Text>
+              </>
+            ) : locStatus === 'locating' ? (
+              <Text style={styles.placeDetail}>Finding your current location…</Text>
+            ) : (
+              <Text style={styles.placeDetail}>{isWeb ? 'Search for the venue above.' : 'Search above, use your location, or drag the map so the pin sits on the venue.'}</Text>
+            )}
+          </View>
+        </View>
+
+        {!isWeb && (
+          <TouchableOpacity style={styles.myLocWide} onPress={() => goToMyLocation()} disabled={locStatus === 'locating'} activeOpacity={0.85}>
+            {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="navigate" size={17} color={Brand.primary} />}
+            <Text style={styles.myLocWideText}>{locStatus === 'locating' ? 'Finding your location…' : 'Use my current location'}</Text>
+          </TouchableOpacity>
+        )}
+
+        <TouchableOpacity style={[styles.confirmBtn, !canConfirm && { opacity: 0.5 }]} onPress={confirm} disabled={!canConfirm} activeOpacity={0.85}>
+          <Ionicons name="checkmark-circle" size={20} color="#fff" />
+          <Text style={styles.confirmText}>Use this location</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+export default function LocationPicker({ visible, initial, onClose, onPick }) {
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      {visible ? <PickerBody initial={initial} onClose={onClose} onPick={onPick} /> : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Brand.surface },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: Brand.border },
+  iconBtn: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21 },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginLeft: 4 },
+  mapWrap: { flex: 1, backgroundColor: '#E9EEF6', overflow: 'hidden' },
+  map: { flex: 1, backgroundColor: '#E9EEF6' },
+  webNote: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30 },
+  webNoteText: { marginTop: 10, color: Brand.textMuted, textAlign: 'center', lineHeight: 20 },
+  mapLoading: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.surface, paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.pill, ...Shadow.md },
+  mapLoadingText: { color: Brand.textMuted, fontWeight: '600' },
+  mapOffline: { position: 'absolute', left: 24, right: 24, top: '30%', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 18, ...Shadow.md },
+  mapOfflineTitle: { fontSize: 16, fontWeight: '800', color: Brand.text, marginTop: 6 },
+  mapOfflineText: { fontSize: 13, color: Brand.textMuted, textAlign: 'center', marginTop: 4, lineHeight: 18 },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Brand.primary, paddingHorizontal: 18, paddingVertical: 10, borderRadius: Radius.pill, marginTop: 12 },
+  retryText: { color: '#fff', fontWeight: '700' },
+  searchArea: { position: 'absolute', top: 12, left: 12, right: 12 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.surface, borderRadius: Radius.md, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Brand.border, ...Shadow.md },
+  searchInput: { flex: 1, fontSize: 15.5, color: Brand.text, paddingVertical: 0 },
+  results: { marginTop: 6, backgroundColor: Brand.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: Brand.border, overflow: 'hidden', ...Shadow.md },
+  resultRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: Brand.border },
+  resultIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  resultName: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
+  resultDetail: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 1, lineHeight: 17 },
+  resultDist: { fontSize: 11.5, color: Brand.textSubtle, fontWeight: '700', marginLeft: 8 },
+  tag: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: Radius.pill, backgroundColor: Brand.warningSoft },
+  tagText: { fontSize: 10.5, fontWeight: '800', color: Brand.warning, letterSpacing: 0.2 },
+  tagPhone: { backgroundColor: Brand.infoSoft },
+  tagPhoneText: { color: Brand.info },
+  similarNote: { paddingHorizontal: 12, paddingVertical: 9, fontSize: 12, lineHeight: 17, color: Brand.text, backgroundColor: Brand.warningSoft },
+  searchError: { padding: 14, color: Brand.textMuted, fontSize: 13.5, lineHeight: 19 },
+  moreRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: Brand.primarySoft },
+  moreText: { flex: 1, color: Brand.primary, fontWeight: '700', fontSize: 13.5 },
+  locBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 6, backgroundColor: Brand.warningSoft, borderRadius: Radius.md, padding: 10 },
+  locBannerText: { flex: 1, fontSize: 12.5, color: Brand.text, lineHeight: 17 },
+  myLocBtn: { position: 'absolute', right: 14, bottom: 16, width: 50, height: 50, borderRadius: 25, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Brand.border, ...Shadow.md },
+  sheet: { padding: 16, paddingTop: 14, backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border },
+  placeRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, marginBottom: 12 },
+  placeIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.accentSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  placeName: { fontSize: 16, fontWeight: '800', color: Brand.text },
+  placeDetail: { fontSize: 13, color: Brand.textSubtle, marginTop: 2, lineHeight: 18 },
+  myLocWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: Radius.md, backgroundColor: Brand.primarySoft, marginBottom: 10 },
+  myLocWideText: { color: Brand.primary, fontWeight: '700', fontSize: 15 },
+  confirmBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: Brand.primary, paddingVertical: 15, borderRadius: Radius.md },
+  confirmText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+});

@@ -22,6 +22,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import FeatureToggle from '../components/FeatureToggle';
+import LocationPicker from '../components/LocationPicker';
+import VenueMap from '../components/VenueMap';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { CATEGORIES } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
@@ -29,6 +31,7 @@ import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/ro
 import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
+import { MAX_TEAM } from '../lib/teams';
 
 const at = (daysFromNow, hour) => {
   const d = new Date();
@@ -57,6 +60,62 @@ function Field({ label, error, hint, max, value, style, inputStyle, ...props }) 
     </View>
   );
 }
+
+// − value + control for team size; the number can also be typed.
+function Stepper({ label, value, min, max, onChange }) {
+  // While typing, keep the text locally; apply it when the field is left / submitted
+  // (so typing "11" doesn't pass through 1 first).
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    const n = parseInt(String(draft ?? ''), 10);
+    if (Number.isInteger(n)) onChange(Math.min(max, Math.max(min, n)));
+    setDraft(null);
+  };
+  const btn = (delta, icon) => {
+    const next = value + delta;
+    const off = next < min || next > max;
+    return (
+      <TouchableOpacity style={[styles.stepBtn, off && { opacity: 0.35 }]} disabled={off} onPress={() => onChange(next)} hitSlop={6} accessibilityLabel={`${label} ${delta > 0 ? 'more' : 'fewer'}`}>
+        <Ionicons name={icon} size={18} color={Brand.primary} />
+      </TouchableOpacity>
+    );
+  };
+  return (
+    <View style={styles.stepper}>
+      <Text style={styles.stepLabel}>{label}</Text>
+      <View style={styles.stepRow}>
+        {btn(-1, 'remove')}
+        <TextInput
+          style={styles.stepValue}
+          value={draft ?? String(value)}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={2}
+          selectTextOnFocus
+          selectionColor={Brand.primary}
+          accessibilityLabel={`${label} team size`}
+          onFocus={() => setDraft(String(value))}
+          onChangeText={(t) => setDraft(t.replace(/[^0-9]/g, ''))}
+          onBlur={commit}
+          onSubmitEditing={commit}
+        />
+        {btn(1, 'add')}
+      </View>
+    </View>
+  );
+}
+
+// One-tap team sizes for common formats (the organiser can still adjust both numbers).
+const TEAM_PRESETS = [
+  { label: 'Duo', min: 2, max: 2 },
+  { label: 'Trio', min: 3, max: 3 },
+  { label: 'Hackathon', min: 2, max: 4 },
+  { label: 'Basketball', min: 5, max: 12 },
+  { label: 'Volleyball', min: 6, max: 12 },
+  { label: 'Kabaddi', min: 7, max: 12 },
+  { label: 'Cricket', min: 11, max: 15 },
+  { label: 'Football', min: 11, max: 16 },
+];
 
 // Vertical "what happens next" timeline.
 function ReviewPath({ steps }) {
@@ -98,6 +157,12 @@ const OrganizeEventScreen = () => {
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
   const [type, setType] = useState('Individual');
+  // Team events: how many people (leader included) a team must / may have.
+  const [minTeam, setMinTeam] = useState(2);
+  const [maxTeam, setMaxTeam] = useState(4);
+  // Venue pinned on the map: { lat, lng, address } or null.
+  const [geo, setGeo] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pricing, setPricing] = useState('Free');
   const [fee, setFee] = useState('');
   const [maxParticipants, setMaxParticipants] = useState('');
@@ -130,6 +195,9 @@ const OrganizeEventScreen = () => {
           setDescription(r.description || '');
           setLocation(r.location || '');
           setType(r.type === 'Team' ? 'Team' : 'Individual');
+          if (Number.isInteger(r.minTeamSize)) setMinTeam(r.minTeamSize);
+          if (Number.isInteger(r.maxTeamSize)) setMaxTeam(r.maxTeamSize);
+          if (Number.isFinite(r.geo?.lat) && Number.isFinite(r.geo?.lng)) setGeo({ lat: r.geo.lat, lng: r.geo.lng, address: r.geo.address || '' });
           setPricing(r.fee > 0 ? 'Paid' : 'Free');
           setFee(r.fee > 0 ? String(r.fee) : '');
           setMaxParticipants(r.maxParticipants ? String(r.maxParticipants) : '');
@@ -163,6 +231,7 @@ const OrganizeEventScreen = () => {
     if (title.trim().length < 3) next.title = 'Give your event a title (at least 3 characters)';
     if (description.trim().length < 10) next.description = 'Describe the event (at least 10 characters)';
     if (!location.trim()) next.location = 'Where will it happen?';
+    if (type === 'Team' && !(minTeam >= 1 && maxTeam <= MAX_TEAM && minTeam <= maxTeam)) next.teamSize = `Team size must be between 1 and ${MAX_TEAM}, minimum ≤ maximum`;
     if (pricing === 'Paid') {
       const n = Number(fee);
       if (!fee.trim() || isNaN(n) || n <= 0) next.fee = 'Enter a fee greater than 0';
@@ -184,7 +253,10 @@ const OrganizeEventScreen = () => {
     tagline: tagline.trim(),
     description: description.trim(),
     location: location.trim(),
+    geo: geo ? { lat: geo.lat, lng: geo.lng, address: String(geo.address || '').slice(0, 300) } : null,
     type,
+    minTeamSize: type === 'Team' ? minTeam : null,
+    maxTeamSize: type === 'Team' ? maxTeam : null,
     category,
     fee: pricing === 'Paid' ? Number(fee) : 0,
     maxParticipants: maxParticipants.trim() ? Number(maxParticipants) : null,
@@ -432,8 +504,36 @@ const OrganizeEventScreen = () => {
             <Field label="Description" placeholder="What will participants do? Rules, prizes, eligibility…" value={description} max={1000}
               multiline inputStyle={styles.multiline} error={errors.description}
               onChangeText={(t) => { setDescription(t); clear('description'); }} />
-            <Field label="Location / Venue" placeholder="e.g. Main Auditorium, Block A" value={location} max={80} error={errors.location} style={{ marginBottom: 0 }}
+            <Field label="Location / Venue" placeholder="e.g. Main Auditorium, Block A" value={location} max={80} error={errors.location} style={{ marginBottom: 10 }}
               onChangeText={(t) => { setLocation(t); clear('location'); }} />
+            {geo ? (
+              <View>
+                <VenueMap geo={geo} height={150} onPress={() => setPickerOpen(true)} />
+                <View style={styles.geoRow}>
+                  <Ionicons name="location" size={16} color={Brand.accent} />
+                  <Text style={styles.geoText} numberOfLines={2}>{geo.address}</Text>
+                </View>
+                <View style={styles.geoActions}>
+                  <TouchableOpacity style={styles.geoBtn} onPress={() => setPickerOpen(true)}>
+                    <Ionicons name="create-outline" size={15} color={Brand.primary} />
+                    <Text style={styles.geoBtnText}>Change pin</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.geoBtn} onPress={() => setGeo(null)}>
+                    <Ionicons name="trash-outline" size={15} color={Brand.error} />
+                    <Text style={[styles.geoBtnText, { color: Brand.error }]}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity style={styles.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.85}>
+                <View style={styles.mapBtnIcon}><Ionicons name="map" size={20} color={Brand.primary} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.mapBtnTitle}>Pin the venue on the map</Text>
+                  <Text style={styles.mapBtnHint}>Optional · search the place or drag the map. Participants get directions.</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+              </TouchableOpacity>
+            )}
           </View>
 
           <Text style={styles.sectionLabel}>2 · PARTICIPATION</Text>
@@ -442,9 +542,36 @@ const OrganizeEventScreen = () => {
             <ChipSelect
               options={[{ value: 'Individual', label: 'Individual', icon: 'person-outline' }, { value: 'Team', label: 'Team', icon: 'people-outline' }]}
               value={type}
-              onChange={setType}
+              onChange={(v) => { setType(v); clear('teamSize'); }}
               style={{ marginBottom: 16 }}
             />
+            {type === 'Team' && (
+              <View style={styles.teamSizeBox}>
+                <Text style={styles.label}>Team size (including the leader)</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presetRow} keyboardShouldPersistTaps="handled">
+                  {TEAM_PRESETS.map((p) => {
+                    const on = p.min === minTeam && p.max === maxTeam;
+                    return (
+                      <TouchableOpacity key={p.label} style={[styles.preset, on && styles.presetOn]} onPress={() => { setMinTeam(p.min); setMaxTeam(p.max); clear('teamSize'); }}>
+                        <Text style={[styles.presetText, on && styles.presetTextOn]}>{p.label} · {p.min === p.max ? p.min : `${p.min}–${p.max}`}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <View style={styles.stepperRow}>
+                  <Stepper label="Minimum" value={minTeam} min={1} max={MAX_TEAM}
+                    onChange={(v) => { setMinTeam(v); if (v > maxTeam) setMaxTeam(v); clear('teamSize'); }} />
+                  <Stepper label="Maximum" value={maxTeam} min={1} max={MAX_TEAM}
+                    onChange={(v) => { setMaxTeam(v); if (v < minTeam) setMinTeam(v); clear('teamSize'); }} />
+                </View>
+                {errors.teamSize ? <Text style={styles.error}>{errors.teamSize}</Text> : (
+                  <Text style={styles.hint}>
+                    {minTeam === maxTeam ? `Every team must have exactly ${minTeam} member${minTeam !== 1 ? 's' : ''}.` : `Teams of ${minTeam} to ${maxTeam} members can register${minTeam >= 5 ? ` (${minTeam} players + up to ${maxTeam - minTeam} substitutes)` : ''}.`}
+                    {` Up to ${MAX_TEAM} per team. Only members who accepted their invitation count.`}
+                  </Text>
+                )}
+              </View>
+            )}
             <Text style={styles.label}>Entry fee</Text>
             <ChipSelect
               options={[{ value: 'Free', label: 'Free', icon: 'leaf-outline' }, { value: 'Paid', label: 'Paid', icon: 'wallet-outline' }]}
@@ -557,6 +684,16 @@ const OrganizeEventScreen = () => {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+      <LocationPicker
+        visible={pickerOpen}
+        initial={geo}
+        onClose={() => setPickerOpen(false)}
+        onPick={(p) => {
+          setGeo({ lat: p.lat, lng: p.lng, address: p.address });
+          if (!location.trim()) { setLocation(String(p.name || p.address).slice(0, 80)); clear('location'); }
+          setPickerOpen(false);
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -607,6 +744,27 @@ const styles = StyleSheet.create({
   cameraCircle: { width: 54, height: 54, borderRadius: 27, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', ...Shadow.sm },
   placeholderText: { marginTop: 10, color: Brand.primary, fontWeight: '700', fontSize: 15 },
   placeholderHint: { marginTop: 2, color: Brand.textSubtle, fontSize: 12.5 },
+  mapBtn: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft },
+  mapBtnIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  mapBtnTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.primary },
+  mapBtnHint: { fontSize: 12, color: Brand.textSubtle, marginTop: 2, lineHeight: 16 },
+  geoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 10 },
+  geoText: { flex: 1, fontSize: 13, color: Brand.textMuted, lineHeight: 18 },
+  geoActions: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  geoBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt },
+  geoBtnText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
+  teamSizeBox: { marginBottom: 16, marginTop: -4 },
+  stepperRow: { flexDirection: 'row', gap: 10 },
+  stepper: { flex: 1, backgroundColor: Brand.surfaceAlt, borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: Brand.inputBorder },
+  stepLabel: { fontSize: 11.5, fontWeight: '700', color: Brand.textSubtle, letterSpacing: 0.4, textTransform: 'uppercase', textAlign: 'center' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Brand.primaryBorder },
+  stepValue: { fontSize: 22, fontWeight: '800', color: Brand.text, minWidth: 44, textAlign: 'center', paddingVertical: 2 },
+  presetRow: { gap: 8, paddingBottom: 10 },
+  preset: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt, borderWidth: 1, borderColor: Brand.border },
+  presetOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },
+  presetText: { fontSize: 12.5, fontWeight: '700', color: Brand.textMuted },
+  presetTextOn: { color: '#fff' },
   durationRow: { flexDirection: 'row', alignItems: 'center', marginTop: -2 },
   durationText: { marginLeft: 6, fontSize: 12.5, color: Brand.textSubtle, fontWeight: '600' },
   saveButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, paddingVertical: 16, borderRadius: Radius.md, alignItems: 'center', shadowColor: Brand.primary, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 5 },

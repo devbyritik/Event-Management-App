@@ -17,7 +17,9 @@ import { hasEventEnded } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
 import { entryRef } from '../../lib/registrations';
-import { isLegacyTeam, useMyTeams } from '../../lib/teams';
+import { isLegacyTeam, teamFit, teamSizeLabel, teamSizeOf, useMyTeams } from '../../lib/teams';
+import { hasGeo, openDirections, openInMaps } from '../../lib/places';
+import VenueMap from '../../components/VenueMap';
 
 // One labelled row (icon + label + value) in the Event Details card.
 const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
@@ -116,8 +118,33 @@ const EventDetailScreen = () => {
   //   registrations/{eventId}_{myUid}  — the registration (for a team: every member's account)
   //   eventEntries/{eventId}_{uid}     — one per person, so nobody is registered twice
   // Then the QR ticket (one per registration; a team ticket admits the whole team).
+  // Create / edit a team with this event's team size applied.
+  const teamScreenParams = (extra = {}) => {
+    const { min, max } = teamSizeOf(event);
+    return { ...extra, maxSize: String(max), minSize: String(min), eventName: event.title || '' };
+  };
+
   const handleRegistration = async (team, { skipPendingCheck = false } = {}) => {
     const pending = team?.invites || [];
+    if (team && !isLegacyTeam(team)) {
+      const fit = teamFit(team, event);
+      if (!fit.ok) {
+        setIsTeamModalVisible(false);
+        const waiting = fit.tooSmall && pending.length
+          ? `\n\n${pending.length} invitation${pending.length !== 1 ? 's are' : ' is'} still waiting. Invited people count once they accept.`
+          : '';
+        appAlert(
+          "Team size doesn't match",
+          `"${team.teamName}" has ${fit.count} member${fit.count !== 1 ? 's' : ''}. This event allows ${teamSizeLabel(event).toLowerCase()}.\n\n${fit.reason}${waiting}`,
+          [
+            { text: 'OK', style: 'cancel' },
+            { text: 'Edit team', onPress: () => { reopenTeamPicker.current = true; router.push({ pathname: '/createTeam', params: teamScreenParams({ id: team.id }) }); } },
+          ],
+          { type: 'warning' },
+        );
+        return;
+      }
+    }
     if (team && !isLegacyTeam(team) && pending.length && !skipPendingCheck) {
       setIsTeamModalVisible(false);
       const names = pending.map((p) => p.name).filter(Boolean);
@@ -131,7 +158,7 @@ const EventDetailScreen = () => {
       setIsTeamModalVisible(false);
       appAlert('Update your team first', `Members of "${team.teamName}" must be linked to their HeckFest accounts before it can register.`, [
         { text: 'Later', style: 'cancel' },
-        { text: 'Update team', onPress: () => router.push({ pathname: '/createTeam', params: { id: team.id } }) },
+        { text: 'Update team', onPress: () => router.push({ pathname: '/createTeam', params: teamScreenParams({ id: team.id }) }) },
       ], { type: 'warning' });
       return;
     }
@@ -228,6 +255,7 @@ const EventDetailScreen = () => {
   }
 
   const results = event.results || {};
+  const size = teamSizeOf(event);
   const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Join Now — Event is Live' : 'Register for Event';
 
   return (
@@ -254,7 +282,10 @@ const EventDetailScreen = () => {
           <View style={styles.chipRow}>
             <View style={styles.chip}>
               <Ionicons name={event.type === 'Team' ? 'people' : 'person'} size={12} color={Brand.heroText} />
-              <Text style={styles.chipText}>{event.type}</Text>
+              <Text style={styles.chipText}>
+                {event.type}
+                {event.type === 'Team' && size.set ? ` · ${size.min === size.max ? size.min : `${size.min}–${size.max}`}` : ''}
+              </Text>
             </View>
             <View style={[styles.chip, { backgroundColor: Brand.accent }]}>
               <Ionicons name="pricetag" size={12} color={Brand.onPrimary} />
@@ -302,11 +333,35 @@ const EventDetailScreen = () => {
           <Text style={styles.description}>{event.description}</Text>
         </View>
 
+        {hasGeo(event) && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.detailsTitle}>Venue</Text>
+            <VenueMap geo={event.geo} height={170} onPress={() => openInMaps(event.geo, event.location)} />
+            <View style={styles.venueRow}>
+              <Ionicons name="location" size={18} color={Brand.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.venueName}>{event.location || 'Event venue'}</Text>
+                {event.geo.address ? <Text style={styles.venueAddress} numberOfLines={3}>{event.geo.address}</Text> : null}
+              </View>
+            </View>
+            <View style={styles.venueActions}>
+              <TouchableOpacity style={[styles.venueBtn, styles.venueBtnPrimary]} onPress={() => openDirections(event.geo).catch(() => appAlert('Could not open maps', 'No maps app or browser was found.', undefined, { type: 'error' }))} activeOpacity={0.85}>
+                <Ionicons name="navigate" size={17} color="#fff" />
+                <Text style={[styles.venueBtnText, { color: '#fff' }]}>Directions</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.venueBtn} onPress={() => openInMaps(event.geo, event.location)} activeOpacity={0.85}>
+                <Ionicons name="map-outline" size={17} color={Brand.primary} />
+                <Text style={styles.venueBtnText}>Open in Maps</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         <View style={styles.sectionCard}>
           <Text style={styles.detailsTitle}>Event Details</Text>
           <DetailRow icon="cash-outline" label="Fee" value={event.fee > 0 ? `₹${event.fee}` : 'Free'} color={Brand.success} bg={Brand.successSoft} />
           <DetailRow icon="location-outline" label="Location" value={event.location || '—'} color={Brand.accentText} bg={Brand.accentSoft} />
-          <DetailRow icon="people-outline" label="Type" value={event.type} color={Brand.violet} bg={Brand.violetSoft} />
+          <DetailRow icon="people-outline" label="Type" value={event.type === 'Team' ? `Team · ${teamSizeLabel(event)}` : event.type} color={Brand.violet} bg={Brand.violetSoft} />
           {event.maxParticipants ? <DetailRow icon="body-outline" label="Max participants" value={String(event.maxParticipants)} color={Brand.info} bg={Brand.infoSoft} /> : null}
           <DetailRow icon="play-circle-outline" label="Starts" value={formatDateTime(event.startDate)} />
           <DetailRow icon="stop-circle-outline" label="Ends" value={formatDateTime(event.endDate)} color={Brand.info} bg={Brand.infoSoft} />
@@ -360,33 +415,49 @@ const EventDetailScreen = () => {
             <View style={styles.modalHandle} />
             <Text style={styles.modalTitle}>Select a Team</Text>
             <Text style={styles.modalSubtitle}>Choose which of your teams to register. Every member gets the team ticket, and their own certificate and points.</Text>
+            <View style={styles.sizeNote}>
+              <Ionicons name="people-circle-outline" size={18} color={Brand.primary} />
+              <Text style={styles.sizeNoteText}>This event: {teamSizeLabel(event).toLowerCase()} (leader included)</Text>
+            </View>
             {userTeams.length > 0 ? (
               <FlatList
                 data={userTeams}
                 keyExtractor={(item) => item.id}
                 style={{ maxHeight: 280 }}
-                renderItem={({ item }) => (
-                  <TouchableOpacity style={styles.teamItem} onPress={() => handleRegistration(item)}>
-                    <View style={styles.teamIcon}><Ionicons name="people" size={18} color={Brand.primary} /></View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.teamName}>{item.teamName}</Text>
-                      {isLegacyTeam(item) ? (
-                        <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>Update members to register this team</Text>
-                      ) : (
-                        <Text style={styles.teamMembers} numberOfLines={1}>
-                          {(item.members || []).length} member{(item.members || []).length !== 1 ? 's' : ''}
-                          {` · ${(item.members || []).map((m) => m.name).join(', ')}`}
-                        </Text>
-                      )}
-                      {!isLegacyTeam(item) && (item.invites || []).length ? (
-                        <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>
-                          {(item.invites || []).length} invitation{(item.invites || []).length !== 1 ? 's' : ''} not accepted yet
-                        </Text>
+                renderItem={({ item }) => {
+                  const legacy = isLegacyTeam(item);
+                  const fit = legacy ? { ok: true } : teamFit(item, event);
+                  return (
+                    <TouchableOpacity style={[styles.teamItem, !fit.ok && styles.teamItemOff]} onPress={() => handleRegistration(item)}>
+                      <View style={[styles.teamIcon, !fit.ok && { backgroundColor: Brand.surfaceAlt }]}>
+                        <Ionicons name={fit.ok ? 'people' : 'alert-circle'} size={18} color={fit.ok ? Brand.primary : Brand.warning} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.teamName, !fit.ok && { color: Brand.textMuted }]}>{item.teamName}</Text>
+                        {legacy ? (
+                          <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>Update members to register this team</Text>
+                        ) : (
+                          <Text style={styles.teamMembers} numberOfLines={1}>
+                            {(item.members || []).length} member{(item.members || []).length !== 1 ? 's' : ''}
+                            {` · ${(item.members || []).map((m) => m.name).join(', ')}`}
+                          </Text>
+                        )}
+                        {!legacy && !fit.ok ? (
+                          <Text style={[styles.teamMembers, { color: Brand.error }]} numberOfLines={2}>{fit.reason}</Text>
+                        ) : null}
+                        {!legacy && (item.invites || []).length ? (
+                          <Text style={[styles.teamMembers, { color: Brand.warning }]} numberOfLines={1}>
+                            {(item.invites || []).length} invitation{(item.invites || []).length !== 1 ? 's' : ''} not accepted yet
+                          </Text>
+                        ) : null}
+                      </View>
+                      {fit.ok && !legacy ? (
+                        <View style={styles.fitPill}><Text style={styles.fitPillText}>FITS</Text></View>
                       ) : null}
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
-                  </TouchableOpacity>
-                )}
+                      <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
+                    </TouchableOpacity>
+                  );
+                }}
               />
             ) : (
               <Text style={styles.noTeamsText}>You don&apos;t lead any team yet. Create one with other HeckFest members.</Text>
@@ -396,7 +467,7 @@ const EventDetailScreen = () => {
                 You are a member of {memberOnlyTeams.map((t) => t.teamName).join(', ')}. Only a team&apos;s leader can register it.
               </Text>
             ) : null}
-            <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); reopenTeamPicker.current = true; router.push('/createTeam'); }}>
+            <TouchableOpacity style={styles.modalButton} onPress={() => { setIsTeamModalVisible(false); reopenTeamPicker.current = true; router.push({ pathname: '/createTeam', params: teamScreenParams() }); }}>
               <Ionicons name="add" size={18} color={Brand.onPrimary} />
               <Text style={styles.modalButtonText}>Create New Team</Text>
             </TouchableOpacity>
@@ -454,6 +525,18 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 21, fontWeight: '800', color: Brand.text, textAlign: 'center' },
   modalSubtitle: { fontSize: 14, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 16 },
   teamItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: Radius.md, borderWidth: 1, borderColor: Brand.border, marginBottom: 8, backgroundColor: Brand.surface },
+  teamItemOff: { backgroundColor: Brand.surfaceAlt, borderStyle: 'dashed' },
+  fitPill: { backgroundColor: Brand.successSoft, paddingHorizontal: 7, paddingVertical: 3, borderRadius: Radius.pill, marginRight: 6 },
+  fitPillText: { color: Brand.success, fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  sizeNote: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', backgroundColor: Brand.primarySoft, paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, marginBottom: 14, marginTop: -4 },
+  sizeNoteText: { color: Brand.primaryDark, fontSize: 13, fontWeight: '700' },
+  venueRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  venueName: { fontSize: 15, fontWeight: '700', color: Brand.text },
+  venueAddress: { fontSize: 13, color: Brand.textSubtle, marginTop: 2, lineHeight: 18 },
+  venueActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  venueBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: Radius.md, backgroundColor: Brand.primarySoft },
+  venueBtnPrimary: { backgroundColor: Brand.primary },
+  venueBtnText: { fontSize: 14.5, fontWeight: '700', color: Brand.primary },
   teamIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   teamName: { fontSize: 16, fontWeight: '600', color: Brand.text },
   teamMembers: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
