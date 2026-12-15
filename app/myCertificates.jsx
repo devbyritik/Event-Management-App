@@ -1,5 +1,5 @@
 // My Certificates — every user sees only their own certificates
-// (enforced by Firestore rules). Tap one to view it; share/save it as a PDF.
+// (enforced by Firestore rules). Tap one to view it; download it as a PDF or share it.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
@@ -10,7 +10,7 @@ import { Brand, DeepGradient, Radius, Shadow } from '../constants/brand';
 import { certificateMeta, formatDate, toDate } from '../constants/rewards';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
-import { shareCertificatePdf } from '../lib/certificatePdf';
+import { downloadCertificatePdf, openSavedPdf, shareCertificatePdf } from '../lib/certificatePdf';
 import CertificateTemplateView from '../components/CertificateTemplateView';
 import { loadTemplate, valuesForCertificate } from '../lib/certificateTemplates';
 import { appAlert } from '../lib/dialog';
@@ -74,7 +74,9 @@ export default function MyCertificatesScreen() {
   const [certificates, setCertificates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
-  const [sharing, setSharing] = useState(false);
+  // 'download' | 'share' while a PDF is being made
+  const [busy, setBusy] = useState(null);
+  const sharing = !!busy;
 
   useEffect(() => {
     if (!user) return;
@@ -88,15 +90,43 @@ export default function MyCertificatesScreen() {
     return () => unsub();
   }, [user]);
 
+  const pdfFailed = (e) => appAlert(
+    'Could not create PDF',
+    'Please try again in a moment.' + (e?.message ? `\n\n${e.message}` : ''),
+    undefined,
+    { type: 'error' },
+  );
+
+  const handleDownload = async (cert) => {
+    setBusy('download');
+    try {
+      const res = await downloadCertificatePdf(cert);
+      if (res.saved && res.file) {
+        appAlert(
+          'Certificate saved',
+          `${res.fileName}\nsaved in ${res.folder ? `"${res.folder}"` : 'the folder you chose'}.`,
+          [
+            { text: 'OK', style: 'cancel' },
+            { text: 'Open', onPress: () => openSavedPdf(res.file).catch(() => appAlert('No PDF viewer', 'The file is saved. Open it from your Files app.', undefined, { type: 'info' })) },
+          ],
+          { type: 'success' },
+        );
+      }
+    } catch (e) {
+      pdfFailed(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleShare = async (cert) => {
-    setSharing(true);
+    setBusy('share');
     try {
       await shareCertificatePdf(cert);
     } catch (e) {
-      console.error('PDF error:', e);
-      appAlert('Could not create PDF', 'Please try again in a moment.\n\n' + (e?.message || ''), undefined, { type: 'error' });
+      pdfFailed(e);
     } finally {
-      setSharing(false);
+      setBusy(null);
     }
   };
 
@@ -119,8 +149,8 @@ export default function MyCertificatesScreen() {
           <Text style={styles.eventName} numberOfLines={1}>{item.eventName}</Text>
           <Text style={styles.date}>Issued {formatDate(item.issuedAt || item.eventEndDate)} · +{item.points || 0} pts</Text>
         </View>
-        <TouchableOpacity style={styles.shareBtn} onPress={() => handleShare(item)} disabled={sharing}>
-          <Ionicons name="download-outline" size={19} color={Brand.primary} />
+        <TouchableOpacity style={styles.shareBtn} onPress={() => handleDownload(item)} disabled={sharing}>
+          {busy === 'download' && !selected ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="download-outline" size={19} color={Brand.primary} />}
         </TouchableOpacity>
       </TouchableOpacity>
     );
@@ -161,8 +191,16 @@ export default function MyCertificatesScreen() {
                 <TouchableOpacity style={[styles.modalBtn, { backgroundColor: Brand.surface }]} onPress={() => setSelected(null)}>
                   <Text style={[styles.modalBtnText, { color: Brand.text }]}>Close</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.modalBtn, { backgroundColor: Brand.primary }]} onPress={() => handleShare(selected)} disabled={sharing}>
-                  {sharing ? <ActivityIndicator color="#fff" /> : (
+                <TouchableOpacity style={[styles.modalBtn, { backgroundColor: Brand.primarySoft }]} onPress={() => handleShare(selected)} disabled={sharing}>
+                  {busy === 'share' ? <ActivityIndicator color={Brand.primary} /> : (
+                    <>
+                      <Ionicons name="share-social-outline" size={18} color={Brand.primary} />
+                      <Text style={[styles.modalBtnText, { color: Brand.primary, marginLeft: 6 }]}>Share</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnWide, { backgroundColor: Brand.primary }]} onPress={() => handleDownload(selected)} disabled={sharing}>
+                  {busy === 'download' ? <ActivityIndicator color="#fff" /> : (
                     <>
                       <Ionicons name="download-outline" size={18} color="#fff" />
                       <Text style={[styles.modalBtnText, { color: '#fff', marginLeft: 6 }]}>Download PDF</Text>
@@ -212,5 +250,6 @@ const styles = StyleSheet.create({
   customWrap: { alignSelf: 'center', borderRadius: 6, overflow: 'hidden', backgroundColor: '#fff' },
   modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   modalBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: Radius.md },
+  modalBtnWide: { flex: 1.5 },
   modalBtnText: { fontWeight: '700', fontSize: 15 },
 });
