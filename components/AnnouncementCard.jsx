@@ -10,10 +10,15 @@ export const KIND = {
   starting: { icon: 'alarm', color: Brand.accentText, bg: Brand.accentSoft, tag: 'STARTING SOON', tagColor: Brand.accentText },
   live: { icon: 'radio', color: Brand.success, bg: Brand.successSoft, tag: 'LIVE', tagColor: Brand.success },
   invite: { icon: 'people', color: Brand.primary, bg: Brand.primarySoft, tag: 'TEAM INVITE', tagColor: Brand.primary },
+  approval: { icon: 'shield-checkmark', color: Brand.warning, bg: Brand.warningSoft, tag: 'APPROVAL', tagColor: Brand.warning },
+  request: { icon: 'file-tray-full', color: Brand.info, bg: Brand.infoSoft, tag: 'REQUEST', tagColor: Brand.info },
   results: { icon: 'trophy', color: '#B7791F', bg: '#FEF3C7', tag: 'RESULTS', tagColor: '#B7791F' },
   important: { icon: 'alert-circle', color: Brand.error, bg: Brand.errorSoft, tag: 'IMPORTANT', tagColor: Brand.error },
   normal: { icon: 'megaphone', color: Brand.primary, bg: Brand.primarySoft, tag: null },
 };
+
+// Automatic items that show when they happened (the rest are time-based reminders).
+export const isTimed = (item) => ['results', 'invite', 'approval', 'request'].includes(item.kind);
 
 export const kindOf = (item) => {
   if (item.auto) return item.kind;
@@ -47,7 +52,7 @@ export default function AnnouncementCard({ item, now, compact = false, unread = 
         <View style={styles.metaRow}>
           {item.auto ? (
             <Text style={styles.meta} numberOfLines={1}>
-              {item.kind === 'results' || item.kind === 'invite' ? timeAgo(item.createdAt, now) : 'Reminder'}
+              {isTimed(item) ? timeAgo(item.createdAt, now) : 'Reminder'}
             </Text>
           ) : (
             <>

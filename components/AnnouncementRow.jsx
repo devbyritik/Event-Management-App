@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand, Radius } from '../constants/brand';
 import { timeAgo } from '../lib/announcements';
-import { KIND, kindOf } from './AnnouncementCard';
+import { KIND, isTimed, kindOf } from './AnnouncementCard';
 
 export default function AnnouncementRow({ item, now, unread = false, onPress }) {
   const look = KIND[kindOf(item)] || KIND.normal;
@@ -20,7 +20,7 @@ export default function AnnouncementRow({ item, now, unread = false, onPress }) 
         <Ionicons name={look.icon} size={14} color={look.color} />
       </View>
       <Text style={[styles.title, unread && styles.titleUnread]} numberOfLines={1}>{item.title}</Text>
-      <Text style={[styles.time, unread && { color: Brand.primary }]}>{item.auto && item.kind !== 'results' && item.kind !== 'invite' ? 'Reminder' : timeAgo(item.createdAt, now)}</Text>
+      <Text style={[styles.time, unread && { color: Brand.primary }]}>{item.auto && !isTimed(item) ? 'Reminder' : timeAgo(item.createdAt, now)}</Text>
       <Ionicons name="chevron-forward" size={14} color={Brand.placeholder} />
     </TouchableOpacity>
   );

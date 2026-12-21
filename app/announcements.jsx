@@ -190,7 +190,8 @@ export default function AnnouncementsScreen() {
   // From the detail sheet: go to what the announcement is about.
   const openTarget = (item) => {
     setOpenId(null);
-    if (item.openCertificates) router.push('/myCertificates');
+    if (item.link) router.push(item.link);
+    else if (item.openCertificates) router.push('/myCertificates');
     else if (item.eventId) router.push(`/event/${item.eventId}`);
   };
 

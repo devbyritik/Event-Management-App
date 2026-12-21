@@ -1,15 +1,15 @@
 // app/event/[id].jsx — event details, registration, results.
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Brand, DeepGradient, HeaderOptions, Radius, Shadow } from '../../constants/brand';
+import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
 import { visibilityLabel, visibilityOf } from '../../constants/eventMeta';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
+import EventHero from '../../components/EventHero';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
@@ -52,7 +52,6 @@ const EventDetailScreen = () => {
   const userTeams = myTeams.filter((t) => t.leaderId === user?.uid);
   const memberOnlyTeams = myTeams.filter((t) => t.leaderId !== user?.uid);
   const [hasCertificate, setHasCertificate] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
   // Set when the user leaves to create a team from the team picker, so the
   // picker re-opens (with the new team in it) when they come back.
   const reopenTeamPicker = useRef(false);
@@ -107,9 +106,12 @@ const EventDetailScreen = () => {
   const canPublish = !!event && !!user && event.status === 'approved' && ended && !event.resultsPublished
     && (canApproveEvent(user, event) || (canCreateEvents(user.role) && event.organizerId === user.uid));
 
+  // Registration closes the moment the event starts (live events can't be joined).
+  const registrationClosed = ended || started;
+
   // --- REGISTRATION HANDLERS ---
   const handleRegisterPress = () => {
-    if (ended) return;
+    if (registrationClosed) return;
     if (event.type === 'Team') setIsTeamModalVisible(true);
     else handleRegistration(null);
   };
@@ -125,6 +127,11 @@ const EventDetailScreen = () => {
   };
 
   const handleRegistration = async (team, { skipPendingCheck = false } = {}) => {
+    if (registrationClosed) {
+      setIsTeamModalVisible(false);
+      appAlert('Registration closed', started && !ended ? 'This event has already started, so no one can join it now.' : 'This event has ended.');
+      return;
+    }
     const pending = team?.invites || [];
     if (team && !isLegacyTeam(team)) {
       const fit = teamFit(team, event);
@@ -256,16 +263,12 @@ const EventDetailScreen = () => {
 
   const results = event.results || {};
   const size = teamSizeOf(event);
-  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Join Now — Event is Live' : 'Register for Event';
+  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Registration Closed — Event is Live' : 'Register for Event';
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
       {header}
       <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-        {event.image && !imageFailed ? (
-          <Image source={{ uri: event.image }} style={styles.poster} onError={() => setImageFailed(true)} />
-        ) : null}
-
         {event.status !== 'approved' && (
           <View style={[styles.statusBanner, { backgroundColor: event.status === 'rejected' ? Brand.errorBg : Brand.warningSoft }]}>
             <Ionicons name={event.status === 'rejected' ? 'close-circle-outline' : 'time-outline'} size={18} color={event.status === 'rejected' ? Brand.error : Brand.warning} />
@@ -275,29 +278,7 @@ const EventDetailScreen = () => {
           </View>
         )}
 
-        <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
-          <View style={styles.headerGlow} pointerEvents="none" />
-          <Text style={styles.title}>{event.title}</Text>
-          {event.tagline ? <Text style={styles.tagline}>{event.tagline}</Text> : null}
-          <View style={styles.chipRow}>
-            <View style={styles.chip}>
-              <Ionicons name={event.type === 'Team' ? 'people' : 'person'} size={12} color={Brand.heroText} />
-              <Text style={styles.chipText}>
-                {event.type}
-                {event.type === 'Team' && size.set ? ` · ${size.min === size.max ? size.min : `${size.min}–${size.max}`}` : ''}
-              </Text>
-            </View>
-            <View style={[styles.chip, { backgroundColor: Brand.accent }]}>
-              <Ionicons name="pricetag" size={12} color={Brand.onPrimary} />
-              <Text style={styles.chipText}>{event.fee > 0 ? `₹${event.fee}` : 'Free'}</Text>
-            </View>
-            {ended ? (
-              <View style={styles.chip}><Text style={[styles.chipText, { marginLeft: 0 }]}>ENDED</Text></View>
-            ) : started ? (
-              <View style={[styles.chip, { backgroundColor: Brand.success }]}><Text style={[styles.chipText, { marginLeft: 0 }]}>● LIVE</Text></View>
-            ) : null}
-          </View>
-        </LinearGradient>
+        <EventHero event={event} size={size} ended={ended} started={started} />
 
         {event.resultsPublished && (
           <View style={styles.sectionCard}>
@@ -391,16 +372,16 @@ const EventDetailScreen = () => {
         )}
         {event.status === 'approved' && !isRegistered && (
           <TouchableOpacity
-            style={[styles.registerButton, (isRegistered || isRegistering || ended) && styles.disabledButton, isRegistered && styles.registeredButton]}
+            style={[styles.registerButton, (isRegistered || isRegistering || registrationClosed) && styles.disabledButton, isRegistered && styles.registeredButton]}
             onPress={handleRegisterPress}
-            disabled={isRegistered || isRegistering || ended}
+            disabled={isRegistered || isRegistering || registrationClosed}
             activeOpacity={0.85}
           >
             {isRegistering ? (
               <ActivityIndicator color={Brand.onPrimary} />
             ) : (
               <View style={styles.registerButtonContent}>
-                <Ionicons name={isRegistered ? 'checkmark-circle' : ended ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
+                <Ionicons name={isRegistered ? 'checkmark-circle' : registrationClosed ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
                 <Text style={[styles.registerButtonText, isRegistered && { color: Brand.success }]}>{registerLabel}</Text>
               </View>
             )}
@@ -486,7 +467,6 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas },
   centeredText: { fontSize: 16, color: Brand.textMuted },
   scrollContainer: { padding: 16, paddingBottom: 24 },
-  poster: { width: '100%', height: 190, borderRadius: Radius.xl, marginBottom: 14, backgroundColor: Brand.heroAlt },
   statusBanner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 14 },
   statusText: { marginLeft: 8, fontWeight: '600', fontSize: 13.5, flex: 1 },
   header: { padding: 22, borderRadius: Radius.xl, overflow: 'hidden' },

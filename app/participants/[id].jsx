@@ -1,5 +1,5 @@
-// Participants of an event (id = event id) — for the organiser, the event's Organisation Admin
-// and System Admins. Lists every participant (team members included) with their check-in status,
+// Participants of an event (id = event id) — for the organiser, the event's Organisation Admin,
+// System Admins and the event's team (Teachers / Volunteers). Lists every participant (team members included) with their check-in status,
 // opens the QR scanner, and exports the list as Excel (.xlsx) or CSV.
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -16,6 +16,7 @@ import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { appAlert } from '../../lib/dialog';
 import { ROW_LABEL, buildParticipantRows, exportParticipantRows, loadProfiles, profileIdsOf } from '../../lib/participants';
+import { isEventCrew } from '../../lib/eventCrew';
 import { eventTicketsQuery } from '../../lib/tickets';
 
 export default function ParticipantsScreen() {
@@ -35,7 +36,8 @@ export default function ParticipantsScreen() {
   const [exporting, setExporting] = useState('');
 
   const allowed = !!event && !!user && (isSysAdmin(user.role) || canApproveEvent(user, event)
-    || (canCreateEvents(user.role) && event.organizerId === user.uid));
+    || (canCreateEvents(user.role) && event.organizerId === user.uid)
+    || isEventCrew(user, event)); // Teacher / Volunteer on the event's team
 
   useEffect(() => {
     if (!eventId) return undefined;
@@ -58,13 +60,14 @@ export default function ParticipantsScreen() {
   const myOrg = user?.orgId;
   const evOrg = event?.orgId || '';
   const evOrganizer = event?.organizerId || '';
+  const evStaff = (event?.staffIds || []).join(',');
   useEffect(() => {
     if (!allowed) return undefined;
-    const q = eventTicketsQuery({ uid, role, orgId: myOrg }, { id: eventId, orgId: evOrg, organizerId: evOrganizer });
+    const q = eventTicketsQuery({ uid, role, orgId: myOrg }, { id: eventId, orgId: evOrg, organizerId: evOrganizer, staffIds: evStaff ? evStaff.split(',') : [] });
     return onSnapshot(q, (snap) => {
       setTickets(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     }, () => setTickets([]));
-  }, [allowed, eventId, uid, role, myOrg, evOrg, evOrganizer]);
+  }, [allowed, eventId, uid, role, myOrg, evOrg, evOrganizer, evStaff]);
 
   // Registrants' profiles (phone, email, department…) — loaded once per person.
   const [profiles, setProfiles] = useState({});

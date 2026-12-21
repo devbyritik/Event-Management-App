@@ -10,6 +10,7 @@ import RoleBadge from '../../components/RoleBadge';
 import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { canApproveEvents, canCreateEvents, canReviewRequests, isOrgAdmin, isSysAdmin } from '../../constants/roles';
 import { canManageDesigns } from '../../lib/certificateTemplates';
+import { useMyCrewEvents } from '../../lib/eventCrew';
 import { useAuth } from '../../context/Authcontext';
 import { auth, db } from '../../firebaseConfig';
 import { getMyRank } from '../../lib/leaderboard';
@@ -44,6 +45,8 @@ const ProfileScreen = () => {
   const uid = user?.uid;
   const teamCount = useMyTeams(uid).teams.length;
   const eventsJoinedCount = useMyRegistrations(uid).items.length;
+  // Events I run as a Teacher / Volunteer (chosen by the Organisation Admin).
+  const crewCount = useMyCrewEvents(canCreateEvents(user?.role) ? null : user).events.length;
 
   useEffect(() => {
     if (!user) return;
@@ -175,6 +178,9 @@ const ProfileScreen = () => {
           )}
           {staff && (
             <MenuItem icon="construct-outline" label="Manage Events" sub="Publish results & certificates" onPress={() => router.push('/manageEvents')} />
+          )}
+          {!staff && crewCount > 0 && (
+            <MenuItem icon="construct-outline" label="Manage Events" sub={`${crewCount} event${crewCount !== 1 ? 's' : ''} you help run · participants & QR check-in`} onPress={() => router.push('/manageEvents')} />
           )}
           {canManageDesigns(user) && (
             <MenuItem icon="color-palette-outline" color={Brand.violet} bg={Brand.violetSoft} label="Certificate Designs" sub="Upload & reuse PNG / JPG certificates" onPress={() => router.push('/certificateDesigns')} />

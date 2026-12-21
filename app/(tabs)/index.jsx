@@ -11,8 +11,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AnnouncementCard from '../../components/AnnouncementCard';
+import FeaturedEventCard from '../../components/FeaturedEventCard';
 import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { toDate } from '../../constants/rewards';
 import { canCreateEvents } from '../../constants/roles';
@@ -27,23 +28,6 @@ import { useReadState } from '../../lib/readState';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = Math.min(width * 0.78, 340);
-
-// React Native's <Image> can't render SVG, and placehold.co returns SVG unless
-// a raster extension is given, so request PNG instead.
-const toRenderableUri = (uri) => {
-  if (typeof uri !== 'string' || !uri) return null;
-  const m = uri.match(/^(https?:\/\/placehold\.co\/[^?]*?)(\?.*)?$/);
-  if (m && !/\.(png|jpe?g|webp|gif)$/i.test(m[1])) return `${m[1]}.png${m[2] || ''}`;
-  return uri;
-};
-
-// Event image that falls back to a solid placeholder if the URL is missing or fails.
-const EventImage = ({ uri, style }) => {
-  const [failed, setFailed] = useState(false);
-  const src = toRenderableUri(uri);
-  if (!src || failed) return <View style={[style, { backgroundColor: Brand.heroAlt }]} />;
-  return <Image source={{ uri: src }} style={style} onError={() => setFailed(true)} />;
-};
 
 const greetingFor = (hour) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening');
 
@@ -71,7 +55,6 @@ const eventStatus = (reg, now) => {
 };
 
 const FEATURED_MAX = 8;
-const SHORT_DATE = { weekday: 'short', day: 'numeric', month: 'short' };
 
 // Featured events that should be on screen right now: not ended, live ones first,
 // then the soonest to start.
@@ -192,7 +175,8 @@ export default function HomeScreen() {
   const unreadCount = announcements.filter((a) => isUnread(a, now)).length;
   const openFeedItem = (a) => {
     markRead(a.id, announcements.map((x) => x.id));
-    if (a.kind === 'invite') router.push('/myTeams');
+    if (a.link) router.push(a.link);
+    else if (a.kind === 'invite') router.push('/myTeams');
     else if (a.openCertificates) router.push('/myCertificates');
     else if (a.eventId) router.push(`/event/${a.eventId}`);
     else router.push('/announcements');
@@ -212,55 +196,9 @@ export default function HomeScreen() {
     { href: '/myTeams', icon: 'people', label: 'My Teams', color: Brand.violet, bg: Brand.violetSoft },
   ];
 
-  const renderFeaturedEvent = ({ item }) => {
-    const start = toDate(item.startDate);
-    return (
-      <TouchableOpacity activeOpacity={0.9} onPress={() => openEvent(item.id)} style={styles.featuredCard}>
-        <EventImage uri={item.image} style={styles.featuredCardImage} />
-        <LinearGradient colors={['rgba(15,23,42,0.35)', 'rgba(15,23,42,0)', 'rgba(15,23,42,0.92)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFillObject} />
-        <View style={styles.featuredTop}>
-          {item._live ? (
-            <View style={[styles.featuredBadge, { backgroundColor: Brand.error }]}>
-              <View style={styles.featuredLiveDot} />
-              <Text style={styles.featuredBadgeText}>LIVE NOW</Text>
-            </View>
-          ) : (
-            <View style={styles.featuredBadge}>
-              <Ionicons name="star" size={10} color={Brand.onPrimary} />
-              <Text style={styles.featuredBadgeText}>FEATURED</Text>
-            </View>
-          )}
-          {start && (
-            <View style={styles.featuredDate}>
-              <Text style={styles.featuredDateMonth}>{start.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase()}</Text>
-              <Text style={styles.featuredDateDay}>{start.getDate()}</Text>
-            </View>
-          )}
-        </View>
-        <View style={styles.featuredCardBody}>
-          {!!item.category && <Text style={styles.featuredCategory}>{String(item.category).toUpperCase()}</Text>}
-          <Text style={styles.featuredCardTitle} numberOfLines={1}>{item.title}</Text>
-          {!!item.tagline && <Text style={styles.featuredCardTagline} numberOfLines={1}>{item.tagline}</Text>}
-          <View style={styles.featuredMetaRow}>
-            {start && (
-              <View style={styles.featuredMeta}>
-                <Ionicons name="time-outline" size={12} color="rgba(255,255,255,0.85)" />
-                <Text style={styles.featuredMetaText} numberOfLines={1}>
-                  {item._live ? `Ends ${formatTime(toDate(item.endDate) || start)}` : `${start.toLocaleDateString('en-IN', SHORT_DATE)} · ${formatTime(start)}`}
-                </Text>
-              </View>
-            )}
-            {!!item.location && (
-              <View style={[styles.featuredMeta, { flexShrink: 1 }]}>
-                <Ionicons name="location-outline" size={12} color="rgba(255,255,255,0.85)" />
-                <Text style={styles.featuredMetaText} numberOfLines={1}>{item.location}</Text>
-              </View>
-            )}
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const renderFeaturedEvent = ({ item }) => (
+    <FeaturedEventCard item={item} width={CARD_WIDTH} onPress={() => openEvent(item.id)} />
+  );
 
   const renderMyEvent = ({ item }) => {
     const st = eventStatus(item, now);
@@ -525,23 +463,7 @@ const styles = StyleSheet.create({
   quickIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   quickLabel: { marginTop: 7, fontWeight: '700', fontSize: 12, color: Brand.text },
 
-  // Featured
-  featuredCard: { width: CARD_WIDTH, height: 210, borderRadius: Radius.xl, marginRight: 14, overflow: 'hidden', justifyContent: 'space-between', backgroundColor: Brand.hero, ...Shadow.md },
-  featuredCardImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  featuredTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', padding: 12 },
-  featuredBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Brand.accent, paddingHorizontal: 9, paddingVertical: 4, borderRadius: Radius.pill },
-  featuredBadgeText: { color: Brand.onPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  featuredLiveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
-  featuredDate: { backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: Radius.md, paddingHorizontal: 10, paddingVertical: 5, alignItems: 'center', minWidth: 46 },
-  featuredDateMonth: { fontSize: 10, fontWeight: '800', color: Brand.accentText, letterSpacing: 0.8 },
-  featuredDateDay: { fontSize: 18, fontWeight: '800', color: Brand.text, marginTop: -1 },
-  featuredCardBody: { padding: 14, paddingTop: 0 },
-  featuredCategory: { fontSize: 10.5, fontWeight: '800', color: 'rgba(255,255,255,0.75)', letterSpacing: 1.2, marginBottom: 3 },
-  featuredCardTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 },
-  featuredCardTagline: { fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 2 },
-  featuredMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
-  featuredMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  featuredMetaText: { fontSize: 12, color: 'rgba(255,255,255,0.9)', fontWeight: '600', flexShrink: 1 },
+  // Featured carousel dots (the card itself is components/FeaturedEventCard.jsx)
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 10 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Brand.border },
   dotActive: { width: 18, backgroundColor: Brand.primary },

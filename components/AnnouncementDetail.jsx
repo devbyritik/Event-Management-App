@@ -14,7 +14,9 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
   const look = KIND[kind] || KIND.normal;
   const posted = !item.auto && item.type !== 'results';
   const invite = kind === 'invite';
-  const target = item.openCertificates ? 'View my certificates' : item.eventId ? 'Open event' : null;
+  const target = item.link === '/admin' ? 'Review in Admin Panel'
+    : item.link === '/eventRequests' ? 'Review request'
+      : item.openCertificates ? 'View my certificates' : item.eventId ? 'Open event' : null;
 
   return (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
@@ -28,7 +30,7 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
           <View style={{ flex: 1 }}>
             {look.tag ? <Text style={[styles.tag, { color: look.tagColor }]}>{look.tag}</Text> : null}
             <Text style={styles.meta} numberOfLines={1}>
-              {item.auto ? (item.kind === 'results' ? 'Your result' : invite ? 'Team invitation' : 'Reminder') : posted ? (item.authorName || 'Staff') : 'Results'}
+              {item.auto ? (item.kind === 'results' ? 'Your result' : invite ? 'Team invitation' : kind === 'approval' ? 'Waiting for your approval' : kind === 'request' ? 'From your department' : 'Reminder') : posted ? (item.authorName || 'Staff') : 'Results'}
               {item.createdAt ? ` · ${formatDateTime(item.createdAt)}` : ''}
             </Text>
           </View>

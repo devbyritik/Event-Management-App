@@ -16,6 +16,7 @@ import { formatDateTime } from '../../constants/rewards';
 import { canApproveEvent, canCreateEvents, isSysAdmin } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
+import { isEventCrew } from '../../lib/eventCrew';
 import { HOLDER_ROLE_LABEL, checkInTicket } from '../../lib/tickets';
 
 const RESULT_STYLE = {
@@ -50,7 +51,8 @@ export default function ScanTicketsScreen() {
   }, [eventId]);
 
   const allowed = !!event && !!user && (isSysAdmin(user.role) || canApproveEvent(user, event)
-    || (canCreateEvents(user.role) && event.organizerId === user.uid));
+    || (canCreateEvents(user.role) && event.organizerId === user.uid)
+    || isEventCrew(user, event)); // Teacher / Volunteer on the event's team
 
   const onScanned = async ({ data }) => {
     if (handling.current || result) return;
