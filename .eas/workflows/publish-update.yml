@@ -1,0 +1,17 @@
+# Every push to main publishes an over-the-air update (JavaScript + assets) to the
+# "preview" channel. Phones with the preview build installed get it on next launch.
+# Native changes (new native packages, app.json plugins/permissions, SDK upgrade)
+# still need a new build: eas build --profile preview --platform android
+name: Publish update
+
+on:
+  push:
+    branches: ['main']
+
+jobs:
+  publish_update:
+    name: Publish update
+    type: update
+    environment: preview
+    params:
+      branch: preview

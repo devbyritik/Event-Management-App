@@ -15,7 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { getDownloadURL, ref } from 'firebase/storage';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +31,7 @@ import { toDate } from '../constants/rewards';
 import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
+import { uploadLocalImage } from '../lib/profilePhoto';
 import { appAlert } from '../lib/dialog';
 import { MAX_TEAM } from '../lib/teams';
 
@@ -301,12 +303,16 @@ const OrganizeEventScreen = () => {
     let posterFailed = false;
     if (image) {
       try {
-        const blob = await (await fetch(image)).blob();
-        const storageRef = ref(storage, `events/${new Date().getTime()}-${user.uid}`);
-        // Content type is required by storage.rules (images only).
-        const type = /^image\/(jpeg|png|webp)$/.test(blob.type || '') ? blob.type : 'image/jpeg';
-        await uploadBytes(storageRef, blob, { contentType: type });
-        imageUrl = await getDownloadURL(storageRef);
+        // Read the picture straight from the phone (fetch() of a local file returned
+        // "File not found", which was then uploaded instead of the poster). As a JPEG,
+        // at most 1600 px wide, so it stays well under the 5 MB limit in storage.rules.
+        let poster = await ImageManipulator.manipulateAsync(image, [], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG });
+        if (poster.width > 1600) {
+          poster = await ImageManipulator.manipulateAsync(poster.uri, [{ resize: { width: 1600 } }], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG });
+        }
+        const path = `events/${new Date().getTime()}-${user.uid}`;
+        await uploadLocalImage(path, poster.uri, 'image/jpeg');
+        imageUrl = await getDownloadURL(ref(storage, path));
       } catch (e) {
         console.warn('Poster upload failed:', e);
         posterFailed = true;
