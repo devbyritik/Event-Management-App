@@ -1,12 +1,12 @@
 // Organisation details.
 //  • System Admin: everything (type / city, departments, delete, add staff).
-//  • Organisation Admin of THIS organisation: departments + add Department Heads.
+//  • Organisation Admin of THIS organisation: logo, departments + add Department Heads.
 //  • Everyone else: read-only.
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
 import RoleBadge from '../../components/RoleBadge';
@@ -16,6 +16,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import { ORG_TYPES, useOrganization } from '../../lib/organizations';
 import { appAlert } from '../../lib/dialog';
+import { logoErrorText, pickOrgLogo, removeOrgLogo, uploadOrgLogo } from '../../lib/orgLogo';
 
 export default function OrganizationScreen() {
   const { id } = useLocalSearchParams();
@@ -26,6 +27,8 @@ export default function OrganizationScreen() {
   const [members, setMembers] = useState(null);
   const [newDept, setNewDept] = useState('');
   const [busy, setBusy] = useState(false);
+  const [logoBusy, setLogoBusy] = useState('');
+  const [logoFailed, setLogoFailed] = useState('');
 
   const sys = isSysAdmin(user?.role);
   const ownAdmin = isOrgAdmin(user?.role) && user?.orgId === orgId;
@@ -80,6 +83,40 @@ export default function OrganizationScreen() {
     );
   };
 
+  // Logo (System Admin / this organisation's admin) — printed on its events' ID cards.
+  const changeLogo = async () => {
+    let uri;
+    try {
+      uri = await pickOrgLogo();
+    } catch {
+      appAlert('Could not open the picture', 'Please allow access to your photos and try again.');
+      return;
+    }
+    if (!uri) return;
+    setLogoBusy('upload');
+    try {
+      await uploadOrgLogo(org, uri);
+      appAlert('Logo updated', 'It now appears on this organisation\'s ID cards.');
+    } catch (e) {
+      console.warn('Organisation logo upload failed:', e?.code || e?.message);
+      appAlert('Upload failed', logoErrorText(e));
+    } finally {
+      setLogoBusy('');
+    }
+  };
+
+  const deleteLogo = () => {
+    appAlert('Remove logo?', 'ID cards will show the organisation\'s initials instead.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove', style: 'destructive', onPress: async () => {
+          setLogoBusy('remove');
+          try { await removeOrgLogo(org); } catch (e) { appAlert('Error', logoErrorText(e)); } finally { setLogoBusy(''); }
+        },
+      },
+    ]);
+  };
+
   const removeOrg = () => {
     if ((members || []).length) {
       appAlert('Not empty', 'Move or remove every member of this organisation before deleting it.');
@@ -104,9 +141,35 @@ export default function OrganizationScreen() {
       <Stack.Screen options={{ ...HeaderOptions, title: 'Organisation' }} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
-          <View style={styles.heroIcon}><Ionicons name="business" size={26} color="#fff" /></View>
+          <TouchableOpacity
+            style={[styles.heroIcon, org.logoURL && logoFailed !== org.logoURL && styles.heroLogo]}
+            onPress={canEditDepts ? changeLogo : undefined}
+            disabled={!canEditDepts || !!logoBusy}
+            activeOpacity={0.85}
+            accessibilityLabel={canEditDepts ? 'Change organisation logo' : 'Organisation logo'}
+          >
+            {logoBusy ? <ActivityIndicator color={org.logoURL ? Brand.primary : '#fff'} />
+              : org.logoURL && logoFailed !== org.logoURL
+                ? <Image source={{ uri: org.logoURL }} style={styles.heroLogoImg} resizeMode="contain" onError={() => setLogoFailed(org.logoURL)} />
+                : <Ionicons name="business" size={26} color="#fff" />}
+            {canEditDepts && !logoBusy ? <View style={styles.camBadge}><Ionicons name="camera" size={12} color="#fff" /></View> : null}
+          </TouchableOpacity>
           <Text style={styles.heroName}>{org.name}</Text>
           <Text style={styles.heroMeta}>{[org.type, org.city].filter(Boolean).join(' · ') || 'Organisation'}</Text>
+          {canEditDepts && (
+            <View style={styles.logoActions}>
+              <TouchableOpacity style={styles.logoBtn} onPress={changeLogo} disabled={!!logoBusy}>
+                <Ionicons name="image-outline" size={14} color="#fff" />
+                <Text style={styles.logoBtnText}>{org.logoURL ? 'Change logo' : 'Upload logo'}</Text>
+              </TouchableOpacity>
+              {org.logoURL ? (
+                <TouchableOpacity style={styles.logoBtn} onPress={deleteLogo} disabled={!!logoBusy}>
+                  <Ionicons name="trash-outline" size={14} color="#FCA5A5" />
+                  <Text style={[styles.logoBtnText, { color: '#FCA5A5' }]}>Remove</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          )}
           <View style={styles.statsRow}>
             {[[staff.length, 'Staff'], [userCount, 'Users'], [departments.length, 'Departments']].map(([n, l]) => (
               <View key={l} style={styles.stat}>
@@ -203,6 +266,12 @@ const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.canvas },
   hero: { backgroundColor: Brand.hero, borderRadius: Radius.xl, padding: 20, alignItems: 'center', ...Shadow.md },
   heroIcon: { width: 54, height: 54, borderRadius: 16, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  heroLogo: { backgroundColor: '#fff', width: 72, height: 72, borderRadius: 18, padding: 6 },
+  heroLogoImg: { width: '100%', height: '100%' },
+  camBadge: { position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Brand.hero },
+  logoActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  logoBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.pill, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  logoBtnText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
   heroName: { fontSize: 20, fontWeight: '800', color: '#fff', textAlign: 'center' },
   heroMeta: { fontSize: 13, color: Brand.heroTextMuted, marginTop: 4 },
   statsRow: { flexDirection: 'row', marginTop: 16, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: Radius.md, paddingVertical: 10, alignSelf: 'stretch' },

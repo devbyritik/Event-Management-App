@@ -4,8 +4,9 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ProfileAvatar, useProfilePhotoEditor } from '../../components/ProfilePhoto';
 import RoleBadge from '../../components/RoleBadge';
 import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { canApproveEvents, canCreateEvents, canReviewRequests, isOrgAdmin, isSysAdmin } from '../../constants/roles';
@@ -46,6 +47,7 @@ const ProfileScreen = () => {
   const teamCount = useMyTeams(uid).teams.length;
   const eventsJoinedCount = useMyRegistrations(uid).items.length;
   // Events I run as a Teacher / Volunteer (chosen by the Organisation Admin).
+  const photo = useProfilePhotoEditor();
   const crewCount = useMyCrewEvents(canCreateEvents(user?.role) ? null : user).events.length;
 
   useEffect(() => {
@@ -106,14 +108,22 @@ const ProfileScreen = () => {
         <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.profileCard}>
           <View style={styles.headerGlow} pointerEvents="none" />
           <View style={styles.identityRow}>
-            <View style={styles.avatarRing}>
-              <Image
-                source={{ uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=4F46E5&color=fff&size=128` }}
-                style={styles.avatar}
-              />
-            </View>
+            {/* Tap the picture to upload / change / remove it. */}
+            <TouchableOpacity style={styles.avatarRing} onPress={photo.openMenu} activeOpacity={0.85} disabled={!!photo.busy}
+              accessibilityLabel={photo.hasPhoto ? 'Change profile picture' : 'Upload profile picture'}>
+              <ProfileAvatar user={user} size={68} maxInitials={2} fallbackStyle={styles.avatarFallback} textStyle={styles.avatarInitials} />
+              <View style={styles.cameraBadge}>
+                {photo.busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="camera" size={13} color="#fff" />}
+              </View>
+            </TouchableOpacity>
             <View style={{ flex: 1, marginLeft: 14 }}>
-              <Text style={styles.userName} numberOfLines={1}>{name}</Text>
+              <View style={styles.nameRow}>
+                <Text style={[styles.userName, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
+                <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/accountSettings')} hitSlop={8} accessibilityLabel="Edit profile">
+                  <Ionicons name="create-outline" size={14} color="#fff" />
+                  <Text style={styles.editBtnText}>Edit</Text>
+                </TouchableOpacity>
+              </View>
               <View style={styles.idRow}>
                 <Ionicons name="id-card-outline" size={13} color={Brand.heroTextMuted} />
                 <Text style={styles.userId} numberOfLines={1}>{user.instituteId || user.email}</Text>
@@ -227,7 +237,12 @@ const styles = StyleSheet.create({
   headerGlow: { position: 'absolute', top: -70, right: -50, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(249,115,22,0.14)' },
   identityRow: { flexDirection: 'row', alignItems: 'center' },
   avatarRing: { padding: 3, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
-  avatar: { width: 68, height: 68, borderRadius: 34 },
+  avatarFallback: { backgroundColor: Brand.primary },
+  avatarInitials: { color: '#fff', fontSize: 24, fontWeight: '800' },
+  cameraBadge: { position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: Brand.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Brand.hero },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
+  editBtnText: { color: '#fff', fontSize: 11.5, fontWeight: '700' },
   userName: { fontSize: 21, fontWeight: '800', color: Brand.heroText, letterSpacing: -0.3 },
   idRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
   orgRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },

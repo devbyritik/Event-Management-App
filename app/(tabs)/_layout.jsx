@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand } from '../../constants/brand';
 import { useAuth } from '../../context/Authcontext';
-import { isConversationUnread, useChatState, useConversations } from '../../lib/chat';
+import { isConversationUnread, useChatState, useConversations, visibleConversations } from '../../lib/chat';
 
 // Tab bar: white floating-style bar, indigo active state with a soft pill
 // behind the active icon, muted slate for inactive tabs.
@@ -13,8 +13,10 @@ export default function TabLayout() {
   // Unread conversations → badge on the Messages tab (live).
   const { user } = useAuth();
   const { items } = useConversations(user?.uid);
-  const { reads } = useChatState(user?.uid);
-  const unreadChats = items.filter((c) => isConversationUnread(c, user?.uid, reads)).length;
+  const chatState = useChatState(user?.uid);
+  // Muted and deleted chats are not counted.
+  const unreadChats = visibleConversations(items, chatState)
+    .filter((c) => !chatState.muted[c.id] && isConversationUnread(c, user?.uid, chatState.reads)).length;
 
   // Space taken by the phone's own navigation at the bottom: the 3-button bar (back / home /
   // recents) or the gesture handle. The tab bar sits ABOVE it on every phone instead of under it.

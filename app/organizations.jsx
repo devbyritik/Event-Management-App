@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -16,12 +16,23 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { ORG_TYPES, useOrganizations } from '../lib/organizations';
 import { appAlert } from '../lib/dialog';
+import { logoErrorText, pickOrgLogo, uploadOrgLogo } from '../lib/orgLogo';
 
 function CreateOrgSheet({ existing, me, onClose }) {
   const [name, setName] = useState('');
   const [type, setType] = useState('College');
   const [city, setCity] = useState('');
+  const [logo, setLogo] = useState(null); // local uri of the chosen logo
   const [saving, setSaving] = useState(false);
+
+  const chooseLogo = async () => {
+    try {
+      const uri = await pickOrgLogo();
+      if (uri) setLogo(uri);
+    } catch {
+      appAlert('Could not open the picture', 'Please allow access to your photos and try again.');
+    }
+  };
   const [error, setError] = useState('');
 
   const create = async () => {
@@ -41,6 +52,14 @@ function CreateOrgSheet({ existing, me, onClose }) {
         createdBy: me.uid,
         createdAt: serverTimestamp(),
       });
+      if (logo) {
+        try {
+          await uploadOrgLogo({ id: ref.id }, logo);
+        } catch (e) {
+          console.warn('Organisation logo upload failed:', e?.code || e?.message);
+          appAlert('Organisation created — logo not saved', `${logoErrorText(e)} You can add the logo from the organisation page.`);
+        }
+      }
       onClose(ref.id);
     } catch (e) {
       console.error('Create organisation error:', e);
@@ -68,6 +87,23 @@ function CreateOrgSheet({ existing, me, onClose }) {
             {error ? <Text style={styles.error}>{error}</Text> : null}
             <Text style={styles.label}>Type</Text>
             <ChipSelect size="sm" options={ORG_TYPES} value={type} onChange={setType} />
+            <Text style={[styles.label, { marginTop: 14 }]}>Logo (optional)</Text>
+            <View style={styles.logoRow}>
+              <TouchableOpacity style={styles.logoBox} onPress={chooseLogo} disabled={saving} activeOpacity={0.85}>
+                {logo ? <Image source={{ uri: logo }} style={styles.logoImg} resizeMode="contain" /> : <Ionicons name="image-outline" size={26} color={Brand.textSubtle} />}
+              </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <TouchableOpacity onPress={chooseLogo} disabled={saving}>
+                  <Text style={styles.logoLink}>{logo ? 'Change logo' : 'Upload logo'}</Text>
+                </TouchableOpacity>
+                {logo ? (
+                  <TouchableOpacity onPress={() => setLogo(null)} disabled={saving}>
+                    <Text style={[styles.logoLink, { color: Brand.error, marginTop: 6 }]}>Remove</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <Text style={styles.hint}>Printed on the ID cards of this organisation&apos;s events.</Text>
+              </View>
+            </View>
             <Text style={[styles.label, { marginTop: 14 }]}>City (optional)</Text>
             <TextInput style={styles.input} placeholder="City" placeholderTextColor={Brand.placeholder} value={city} onChangeText={setCity} />
             <Text style={styles.hint}>
@@ -141,7 +177,9 @@ export default function OrganizationsScreen() {
         }
         renderItem={({ item }) => (
           <TouchableOpacity style={styles.card} onPress={() => router.push(`/organization/${item.id}`)} activeOpacity={0.85}>
-            <View style={styles.orgIcon}><Ionicons name="business" size={20} color={Brand.primary} /></View>
+            <View style={styles.orgIcon}>
+              {item.logoURL ? <Image source={{ uri: item.logoURL }} style={{ width: 34, height: 34 }} resizeMode="contain" /> : <Ionicons name="business" size={20} color={Brand.primary} />}
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.orgName} numberOfLines={2}>{item.name}</Text>
               <Text style={styles.orgMeta}>
@@ -188,6 +226,10 @@ const styles = StyleSheet.create({
   input: { backgroundColor: Brand.surface, borderWidth: 1.5, borderColor: Brand.inputBorder, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Brand.text, marginBottom: 14 },
   error: { color: Brand.error, fontSize: 12.5, marginTop: -8, marginBottom: 12 },
   hint: { fontSize: 12.5, color: Brand.textSubtle, lineHeight: 18 },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  logoBox: { width: 72, height: 72, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Brand.borderStrong, backgroundColor: Brand.surfaceAlt, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  logoImg: { width: '100%', height: '100%', backgroundColor: '#fff' },
+  logoLink: { fontSize: 14.5, fontWeight: '800', color: Brand.primary },
   actions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   btn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 13, borderRadius: Radius.md },
   btnText: { fontWeight: '700', fontSize: 15 },

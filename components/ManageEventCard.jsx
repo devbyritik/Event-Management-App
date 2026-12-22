@@ -1,6 +1,6 @@
 // One event card in Manage Events: the poster banner (status badges, feature star, name, date
 // and Team / Individual floating on it), the details (organiser, audience, event team) and the
-// actions (publish results, participants, QR scan, export).
+// actions (publish results, participants, QR scan, export, ID cards).
 // The poster sits in the normal layout and everything on it is absolutely positioned after it
 // (an absolutely positioned <Image> is drawn above its siblings on Android).
 import { Ionicons } from '@expo/vector-icons';
@@ -55,7 +55,7 @@ function InfoRow({ icon, text, muted = false, action, onAction }) {
 
 export default function ManageEventCard({
   item, user, now, sys, isApprover, canApprove, canFeature, fullAccess, needsResults, exporting,
-  onOpen, onToggleFeatured, onToggleVisibility, onEditTeam, onPublish, onParticipants, onScan, onExport,
+  onOpen, onToggleFeatured, onToggleVisibility, onEditTeam, onPublish, onParticipants, onScan, onExport, onIdCards,
 }) {
   const [failed, setFailed] = useState(false);
   const st = STATUS[item.status] || STATUS.pending;
@@ -139,7 +139,7 @@ export default function ManageEventCard({
         {showTeamRow ? (
           <InfoRow
             icon="people-circle-outline"
-            text={team || 'No teachers or volunteers yet'}
+            text={team || 'No teachers or event co-ordinators yet'}
             muted={!team}
             action={canTeam ? (crewOf(item).length ? 'Manage' : 'Add team') : null}
             onAction={onEditTeam}
@@ -173,6 +173,10 @@ export default function ManageEventCard({
           <TouchableOpacity style={[styles.action, { backgroundColor: Brand.successSoft }]} onPress={onExport} disabled={exporting} activeOpacity={0.75}>
             {exporting ? <ActivityIndicator size="small" color={Brand.success} /> : <Ionicons name="download-outline" size={18} color={Brand.success} />}
             <Text style={[styles.actionText, { color: Brand.success }]}>{exporting ? 'Exporting…' : 'Export'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.action, { backgroundColor: Brand.accentSoft }]} onPress={onIdCards} activeOpacity={0.75}>
+            <Ionicons name="id-card-outline" size={18} color={Brand.accentText} />
+            <Text style={[styles.actionText, { color: Brand.accentText }]}>ID Cards</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -208,7 +212,7 @@ const styles = StyleSheet.create({
   infoActionText: { fontSize: 12, fontWeight: '800', color: Brand.primary },
   resultsBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 11, borderRadius: Radius.md, marginHorizontal: 14, marginTop: 2, marginBottom: 6 },
   resultsBtnText: { color: '#fff', fontWeight: '700', marginLeft: 6, fontSize: 14.5 },
-  actionBar: { flexDirection: 'row', gap: 8, padding: 14, paddingTop: 6 },
+  actionBar: { flexDirection: 'row', gap: 6, padding: 14, paddingTop: 6 },
   action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 9, borderRadius: Radius.md },
-  actionText: { fontSize: 12, fontWeight: '700', color: Brand.primary },
+  actionText: { fontSize: 11.5, fontWeight: '700', color: Brand.primary },
 });

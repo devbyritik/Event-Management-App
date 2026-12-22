@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AnnouncementCard from '../../components/AnnouncementCard';
 import FeaturedEventCard from '../../components/FeaturedEventCard';
+import { ProfileAvatar } from '../../components/ProfilePhoto';
 import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
 import { toDate } from '../../constants/rewards';
 import { canCreateEvents } from '../../constants/roles';
@@ -225,9 +226,9 @@ export default function HomeScreen() {
       <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
         <View style={styles.headerGlow} pointerEvents="none" />
         <View style={styles.headerRow}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{firstName.charAt(0).toUpperCase()}</Text>
-          </View>
+          <TouchableOpacity onPress={() => router.push('/profile')} activeOpacity={0.85} accessibilityLabel="Your profile">
+            <ProfileAvatar user={user} size={46} style={styles.avatar} textStyle={styles.avatarText} />
+          </TouchableOpacity>
           <View style={{ flex: 1, marginLeft: 12 }}>
             <Text style={styles.greetingSmall}>{greetingFor(new Date(now).getHours())}</Text>
             <Text style={styles.greeting} numberOfLines={1}>{firstName} 👋</Text>

@@ -17,20 +17,24 @@ const KIND_ORDER = ['teacher', 'volunteer'];
 
 export default function EventCrewSheet({ event, onClose }) {
   const [members, setMembers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!!event.orgId);
   const [saving, setSaving] = useState(false);
   const [term, setTerm] = useState('');
   const [show, setShow] = useState('all'); // all | teacher | volunteer
   // uid → { uid, name, kind, department }
   const [crew, setCrew] = useState(() => Object.fromEntries(crewOf(event).map((s) => [s.uid, s])));
 
-  // Members of the event's organisation (the rules let every signed-in user read profiles).
+  // ONLY members of the event's own organisation (never other organisations, external users
+  // or System Admins). The rules let every signed-in user read profiles.
   useEffect(() => {
     let alive = true;
-    getDocs(query(collection(db, 'users'), where('orgId', '==', event.orgId || '__none__')))
+    if (!event.orgId) return undefined;
+    getDocs(query(collection(db, 'users'), where('orgId', '==', event.orgId)))
       .then((snap) => {
         if (!alive) return;
-        const rows = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+        const rows = snap.docs
+          .map((d) => ({ uid: d.id, ...d.data() }))
+          .filter((m) => m.orgId === event.orgId && !['sysadmin', 'admin'].includes(m.role));
         rows.sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
         setMembers(rows);
       })
@@ -65,7 +69,7 @@ export default function EventCrewSheet({ event, onClose }) {
         delete next[m.uid]; // tap the selected chip again to remove
       } else {
         if (!next[m.uid] && Object.keys(next).length >= CREW_MAX) {
-          appAlert('Team is full', `An event can have up to ${CREW_MAX} teachers and volunteers.`);
+          appAlert('Team is full', `An event can have up to ${CREW_MAX} teachers and event co-ordinators.`);
           return prev;
         }
         next[m.uid] = { uid: m.uid, name: m.fullName || '', kind, department: m.department || '' };
@@ -81,8 +85,8 @@ export default function EventCrewSheet({ event, onClose }) {
       await saveEventCrew(event.id, list);
       onClose();
       appAlert('Event team saved', total
-        ? `${counts.teacher} teacher${counts.teacher !== 1 ? 's' : ''} and ${counts.volunteer} volunteer${counts.volunteer !== 1 ? 's' : ''} can now manage "${event.title}" — participants, exports and QR check-in.`
-        : `No teachers or volunteers are assigned to "${event.title}".`, undefined, { type: 'success' });
+        ? `${counts.teacher} teacher${counts.teacher !== 1 ? 's' : ''} and ${counts.volunteer} event co-ordinator${counts.volunteer !== 1 ? 's' : ''} can now manage "${event.title}" — participants, exports and QR check-in.`
+        : `No teachers or event co-ordinators are assigned to "${event.title}".`, undefined, { type: 'success' });
     } catch (e) {
       appAlert('Error', 'Could not save the event team. ' + e.message);
     } finally {
@@ -113,7 +117,7 @@ export default function EventCrewSheet({ event, onClose }) {
                 accessibilityLabel={`${on ? 'Remove' : 'Make'} ${m.fullName || 'member'} ${look.label}`}
               >
                 <Ionicons name={on ? 'checkmark' : look.icon} size={12} color={on ? '#fff' : look.color} />
-                <Text style={[styles.kindText, { color: on ? '#fff' : look.color }]}>{look.label}</Text>
+                <Text style={[styles.kindText, { color: on ? '#fff' : look.color }]}>{look.short || look.label}</Text>
               </TouchableOpacity>
             );
           })}
@@ -125,7 +129,7 @@ export default function EventCrewSheet({ event, onClose }) {
   const FILTERS = [
     { value: 'all', label: `Everyone (${Math.max(0, members.length - (members.some((m) => m.uid === event.organizerId) ? 1 : 0))})` },
     { value: 'teacher', label: `Teachers (${counts.teacher})` },
-    { value: 'volunteer', label: `Volunteers (${counts.volunteer})` },
+    { value: 'volunteer', label: `Co-ordinators (${counts.volunteer})` },
   ];
 
   return (
@@ -136,8 +140,12 @@ export default function EventCrewSheet({ event, onClose }) {
           <View style={styles.sheetHandle} />
           <Text style={styles.sheetTitle}>Event team</Text>
           <Text style={styles.sheetSub} numberOfLines={2}>
-            {`Choose the teachers and volunteers who run "${event.title}". They can see participants, export the list and scan QR tickets.`}
+            {`Choose the teachers and event co-ordinators who run "${event.title}". They can see participants, export the list and scan QR tickets.`}
           </Text>
+          <View style={styles.orgLine}>
+            <Ionicons name="business-outline" size={13} color={Brand.primary} />
+            <Text style={styles.orgLineText} numberOfLines={1}>Only members of {event.orgName || 'your organisation'}</Text>
+          </View>
 
           <View style={styles.searchBox}>
             <Ionicons name="search" size={16} color={Brand.placeholder} />
@@ -170,7 +178,7 @@ export default function EventCrewSheet({ event, onClose }) {
               keyboardShouldPersistTaps="handled"
               ListEmptyComponent={(
                 <Text style={styles.empty}>
-                  {show === 'all' ? (term ? 'No member matches your search.' : 'No members in your organisation yet.') : `No ${CREW_KINDS[show].plural.toLowerCase()} chosen yet.`}
+                  {show === 'all' ? (term ? 'No member matches your search.' : `No members in ${event.orgName || 'your organisation'} yet.`) : `No ${CREW_KINDS[show].plural.toLowerCase()} chosen yet.`}
                 </Text>
               )}
             />
@@ -196,6 +204,8 @@ const styles = StyleSheet.create({
   sheetHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Brand.borderStrong, marginBottom: 14 },
   sheetTitle: { fontSize: 20, fontWeight: '800', color: Brand.text },
   sheetSub: { fontSize: 13.5, color: Brand.textSubtle, marginTop: 2, marginBottom: 12, lineHeight: 19 },
+  orgLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: -4, marginBottom: 10 },
+  orgLineText: { flexShrink: 1, fontSize: 12.5, fontWeight: '700', color: Brand.primary },
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: Brand.inputBorder, borderRadius: Radius.md, paddingHorizontal: 12 },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14.5, color: Brand.text },
   filterRow: { flexDirection: 'row', gap: 6, marginTop: 10, marginBottom: 8 },

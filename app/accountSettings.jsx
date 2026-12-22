@@ -14,6 +14,7 @@ import { doc, updateDoc } from "firebase/firestore";
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { appAlert } from '../lib/dialog';
 import { nameSearchFields } from '../lib/userSearch';
+import { ProfileAvatar, useProfilePhotoEditor } from '../components/ProfilePhoto';
 const AccountSettingsScreen = () => {
     const { user, loading: userLoading, refreshUserData } = useAuth();
     const router = useRouter();
@@ -28,6 +29,9 @@ const AccountSettingsScreen = () => {
     const canEditDepartment = normalizeRole(user?.role) === 'user';
     const orgDoc = useOrganization(org.orgId);
     const departments = orgDoc?.departments || [];
+
+    // Profile picture — saved straight away (also shown on the dashboard and on ID cards).
+    const photo = useProfilePhotoEditor();
 
     const handleUpdateProfile = async () => {
         if (!fullName.trim()) {
@@ -76,6 +80,29 @@ const AccountSettingsScreen = () => {
             <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
                 <Text style={styles.title}>Account Settings</Text>
                 <Text style={styles.subtitle}>Keep your personal details up to date.</Text>
+
+                <View style={[styles.card, styles.photoCard]}>
+                    <TouchableOpacity onPress={photo.change} activeOpacity={0.85} disabled={!!photo.busy} style={styles.photoWrap}>
+                        <ProfileAvatar user={user} size={84} maxInitials={2} fallbackStyle={styles.photoFallback} textStyle={styles.photoInitials} />
+                        <View style={styles.photoBadge}>
+                            {photo.busy === 'upload' ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="camera" size={15} color="#fff" />}
+                        </View>
+                    </TouchableOpacity>
+                    <View style={{ flex: 1, marginLeft: 16 }}>
+                        <Text style={styles.securityTitle}>Profile Picture</Text>
+                        <Text style={styles.roleHelp}>Shown on your profile and printed on your event ID cards. Use a clear photo of your face.</Text>
+                        <View style={styles.photoActions}>
+                            <TouchableOpacity style={styles.changePill} onPress={photo.change} disabled={!!photo.busy}>
+                                <Text style={styles.changeButton}>{photo.busy === 'upload' ? 'Uploading…' : photo.hasPhoto ? 'Change photo' : 'Upload photo'}</Text>
+                            </TouchableOpacity>
+                            {photo.hasPhoto ? (
+                                <TouchableOpacity onPress={photo.remove} disabled={!!photo.busy} hitSlop={6}>
+                                    {photo.busy === 'remove' ? <ActivityIndicator size="small" color={Brand.error} /> : <Text style={styles.removePhoto}>Remove</Text>}
+                                </TouchableOpacity>
+                            ) : null}
+                        </View>
+                    </View>
+                </View>
 
                 <View style={styles.card}>
                     <Text style={styles.label}>Full Name</Text>
@@ -201,6 +228,13 @@ const styles = StyleSheet.create({
         marginTop: 4,
         marginBottom: 22,
     },
+    photoCard: { flexDirection: 'row', alignItems: 'center' },
+    photoWrap: { width: 84, height: 84 },
+    photoFallback: { backgroundColor: Brand.primary },
+    photoInitials: { color: '#fff', fontSize: 28, fontWeight: '800' },
+    photoBadge: { position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: Brand.surface },
+    photoActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10 },
+    removePhoto: { fontSize: 13.5, fontWeight: '700', color: Brand.error },
     card: {
         backgroundColor: Brand.surface,
         borderRadius: Radius.lg,

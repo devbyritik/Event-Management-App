@@ -171,7 +171,7 @@ export default function ManageEventsScreen() {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
   if (!allowed) {
-    return <View style={styles.centered}><Text style={styles.emptyText}>Only Heads, Admins and event teams (teachers & volunteers) can manage events.</Text></View>;
+    return <View style={styles.centered}><Text style={styles.emptyText}>Only Heads, Admins and event teams (teachers & event co-ordinators) can manage events.</Text></View>;
   }
 
   const renderItem = ({ item }) => (
@@ -194,6 +194,7 @@ export default function ManageEventsScreen() {
       onParticipants={() => router.push(`/participants/${item.id}`)}
       onScan={() => router.push(`/scanTickets/${item.id}`)}
       onExport={() => askExport(item)}
+      onIdCards={() => router.push(`/idCards/${item.id}`)}
     />
   );
 
@@ -219,7 +220,7 @@ export default function ManageEventsScreen() {
       <View style={styles.header}>
         <Text style={styles.headerSub}>
           {sys ? 'All events on the platform' : orgAdmin ? `All events of ${user?.orgName || 'your organisation'}`
-            : creator ? (crewEvents.length ? 'Events you created or help run' : 'Events you have created') : 'Events you help run as a teacher / volunteer'}
+            : creator ? (crewEvents.length ? 'Events you created or help run' : 'Events you have created') : 'Events you help run as a teacher / event co-ordinator'}
         </Text>
         <FilterTabs style={{ marginTop: 10 }} value={filter} onChange={setFilter} options={tabs} />
       </View>

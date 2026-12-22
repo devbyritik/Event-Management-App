@@ -1,13 +1,18 @@
-// One conversation. Live messages (newest at the bottom), send, and edit your own message
-// within 5 minutes of sending (long-press it). Edited messages show "edited" to both people.
+// One conversation. Live messages (newest at the bottom), send, and long-press a message →
+// Reply / Copy / Edit (your own, only within 5 minutes of sending) / Delete (for me, or unsend
+// your own for both). Edited messages show "edited" to both people.
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, ToastAndroid,
+  TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import ActionMenu from '../../components/ActionMenu';
 import Avatar from '../../components/Avatar';
 import { Brand, Radius } from '../../constants/brand';
 import { toDate } from '../../constants/rewards';
@@ -16,12 +21,14 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import {
-  EDIT_WINDOW_MS, MESSAGE_MAX, canEditMessage, editMessage, isConversationUnread, messageTime, otherUidOf,
-  sendMessage, useChatState, useConversation, useMessages,
+  EDIT_WINDOW_MS, MESSAGE_MAX, canEditMessage, editMessage, isConversationUnread, markConversationSeen,
+  messageStatus, messageTime, needsSeenReceipt, otherUidOf, seenLabel, sendMessage, unsendMessage, useChatState,
+  useConversation, useMessages, visibleMessages,
 } from '../../lib/chat';
 import { appAlert } from '../../lib/dialog';
 
 const PAGE = 40;
+const clock = () => Date.now();
 
 const dayLabel = (d, now) => {
   const today = new Date(now);
@@ -41,8 +48,11 @@ export default function ChatScreen() {
 
   const [count, setCount] = useState(PAGE);
   const { conversation } = useConversation(conversationId);
-  const { messages, loading, hasMore } = useMessages(conversationId, count);
-  const { reads, markRead } = useChatState(uid);
+  const { messages: allMessages, loading, hasMore } = useMessages(conversationId, count);
+  const chatState = useChatState(uid);
+  const { reads, markRead } = chatState;
+  // Hide messages from before "Delete chat" and ones I deleted for me.
+  const messages = visibleMessages(allMessages, conversationId, chatState);
 
   // The other person's profile (name / role / organisation) for the header.
   const [other, setOther] = useState({ uid: otherUid, name: String(params.name || ''), role: String(params.role || 'user') });
@@ -58,6 +68,8 @@ export default function ChatScreen() {
 
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(null); // the message being edited
+  const [replyTo, setReplyTo] = useState(null); // the message being replied to
+  const [menuFor, setMenuFor] = useState(null); // the long-pressed message
   const [busy, setBusy] = useState(false);
 
   // Opening the chat / new incoming messages while it is open → mark as read.
@@ -66,19 +78,83 @@ export default function ChatScreen() {
     if (unread) markRead(conversationId);
   }, [unread, conversationId, markRead]);
 
+  // …and tell the sender I've seen it ("Seen …" under their message).
+  const seenPending = conversation ? needsSeenReceipt(conversation, uid) : false;
+  const seenFor = conversation?.lastMessage?.id;
+  useEffect(() => {
+    if (seenPending && uid) markConversationSeen(conversationId, uid);
+  }, [seenPending, seenFor, conversationId, uid]);
+
   const startEdit = (m) => {
-    if (m.senderId !== uid) return;
-    if (!canEditMessage(m, uid, now)) {
+    if (!canEditMessage(m, uid, clock())) {
       appAlert('Can\'t edit this message', `Messages can only be edited within ${EDIT_WINDOW_MS / 60000} minutes of sending.`, [{ text: 'OK' }], { type: 'info' });
       return;
     }
-    appAlert('Your message', 'You can edit this message for a few more minutes.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Edit', onPress: () => { setEditing(m); setText(m.text); } },
-    ], { type: 'info' });
+    setReplyTo(null);
+    setEditing(m);
+    setText(m.text);
   };
 
   const cancelEdit = () => { setEditing(null); setText(''); };
+
+  const nameOfSender = (senderId) => (senderId === uid ? 'You' : other.name || 'User');
+
+  const openMenu = (m) => {
+    if (m.pending) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setMenuFor({ ...m, openedAt: clock() }); // Edit is offered if still within 5 minutes now
+  };
+
+  const copyMessage = async (m) => {
+    try {
+      await Clipboard.setStringAsync(m.text || '');
+      if (Platform.OS === 'android') ToastAndroid.show('Message copied', ToastAndroid.SHORT);
+    } catch {
+      appAlert('Could not copy', 'Please try again.', [{ text: 'OK' }], { type: 'error' });
+    }
+  };
+
+  const deleteForMe = (m) => {
+    if (replyTo?.id === m.id) setReplyTo(null);
+    chatState.hideMessage(conversationId, m.id);
+  };
+
+  const unsend = async (m) => {
+    if (editing?.id === m.id) cancelEdit();
+    if (replyTo?.id === m.id) setReplyTo(null);
+    try {
+      await unsendMessage({ conversationId, conversation, message: m });
+    } catch (e) {
+      appAlert('Could not unsend', e?.code === 'permission-denied'
+        ? 'Make sure the latest Firestore rules are published.'
+        : 'Please check your connection and try again.', [{ text: 'OK' }], { type: 'error' });
+    }
+  };
+
+  const confirmDelete = (m) => {
+    if (m.senderId === uid) {
+      appAlert('Delete message?', 'Unsend removes it for both of you. Delete for me hides it only on your side.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete for me', onPress: () => deleteForMe(m) },
+        { text: 'Unsend', style: 'destructive', onPress: () => unsend(m) },
+      ]);
+    } else {
+      appAlert('Delete message?', `It will be deleted for you only. ${other.name || 'They'} will still see it.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete for me', style: 'destructive', onPress: () => deleteForMe(m) },
+      ]);
+    }
+  };
+
+  // Edit appears only for my own message, only within 5 minutes of sending.
+  const menuActions = (m) => (m ? [
+    { key: 'reply', label: 'Reply', icon: 'arrow-undo-outline', onPress: () => { cancelEdit(); setReplyTo(m); } },
+    { key: 'copy', label: 'Copy', icon: 'copy-outline', onPress: () => copyMessage(m) },
+    canEditMessage(m, uid, m.openedAt)
+      ? { key: 'edit', label: 'Edit', icon: 'create-outline', onPress: () => startEdit(m) }
+      : null,
+    { key: 'delete', label: m.senderId === uid ? 'Delete / Unsend' : 'Delete', icon: 'trash-outline', destructive: true, onPress: () => confirmDelete(m) },
+  ] : []);
 
   const submit = async () => {
     const body = text.trim();
@@ -91,8 +167,15 @@ export default function ChatScreen() {
         }
         cancelEdit();
       } else {
+        const quoted = replyTo;
         setText('');
-        await sendMessage({ conversationId, me: user, other, text: body });
+        setReplyTo(null);
+        try {
+          await sendMessage({ conversationId, me: user, other, text: body, replyTo: quoted });
+        } catch (e) {
+          setReplyTo(quoted);
+          throw e;
+        }
       }
     } catch (e) {
       if (editing) {
@@ -117,32 +200,49 @@ export default function ChatScreen() {
     const older = messages[index + 1]; // list is inverted: next item is the older one
     const olderDay = older ? toDate(older.sentAt)?.toDateString() : null;
     const showDay = sent && sent.toDateString() !== olderDay;
+    const status = mine ? messageStatus(item, conversation, otherUid) : null;
+    // "Seen …" only under my latest message, when it is the last one in the chat.
+    const showSeen = mine && index === 0 && status === 'read';
     return (
       <View>
         {showDay ? <Text style={styles.day}>{dayLabel(sent, now)}</Text> : null}
         <View style={[styles.bubbleRow, mine ? styles.rowMine : styles.rowTheirs]}>
           <TouchableOpacity
             activeOpacity={0.85}
-            onLongPress={() => startEdit(item)}
+            onLongPress={() => openMenu(item)}
             delayLongPress={300}
-            disabled={!mine}
-            style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs, editing?.id === item.id && styles.bubbleEditing]}
+            style={[
+              styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs,
+              (editing?.id === item.id || menuFor?.id === item.id) && styles.bubbleEditing,
+            ]}
           >
+            {item.replyTo ? (
+              <View style={[styles.quote, mine ? styles.quoteMine : styles.quoteTheirs]}>
+                <Text style={[styles.quoteName, mine && { color: '#fff' }]} numberOfLines={1}>
+                  {nameOfSender(item.replyTo.senderId)}
+                </Text>
+                <Text style={[styles.quoteText, mine && { color: 'rgba(255,255,255,0.85)' }]} numberOfLines={2}>
+                  {item.replyTo.text}
+                </Text>
+              </View>
+            ) : null}
             <Text style={[styles.msgText, mine && { color: '#fff' }]}>{item.text}</Text>
             <View style={styles.metaRow}>
               {item.editedAt ? <Text style={[styles.meta, mine && styles.metaMine]}>edited · </Text> : null}
               <Text style={[styles.meta, mine && styles.metaMine]}>{messageTime(item.sentAt)}</Text>
               {mine ? (
                 <Ionicons
-                  name={item.pending ? 'time-outline' : 'checkmark'}
-                  size={12}
-                  color="rgba(255,255,255,0.8)"
+                  name={status === 'pending' ? 'time-outline' : status === 'sent' ? 'checkmark' : 'checkmark-done'}
+                  size={status === 'sent' || status === 'pending' ? 12 : 14}
+                  color={status === 'read' ? '#7DF9FF' : 'rgba(255,255,255,0.8)'}
                   style={{ marginLeft: 3 }}
+                  accessibilityLabel={status === 'read' ? 'Seen' : status === 'delivered' ? 'Delivered' : status === 'sent' ? 'Sent' : 'Sending'}
                 />
               ) : null}
             </View>
           </TouchableOpacity>
         </View>
+        {showSeen ? <Text style={styles.seen}>{seenLabel(conversation?.readAt?.[otherUid], now)}</Text> : null}
       </View>
     );
   };
@@ -186,6 +286,19 @@ export default function ChatScreen() {
           />
         )}
 
+        {replyTo && !editing ? (
+          <View style={styles.editBar}>
+            <Ionicons name="arrow-undo" size={16} color={Brand.primary} />
+            <View style={{ flex: 1, marginLeft: 8 }}>
+              <Text style={styles.editTitle}>Replying to {replyTo.senderId === uid ? 'yourself' : other.name || 'User'}</Text>
+              <Text style={styles.editText} numberOfLines={1}>{replyTo.text}</Text>
+            </View>
+            <TouchableOpacity onPress={() => setReplyTo(null)} hitSlop={10} accessibilityLabel="Cancel reply">
+              <Ionicons name="close" size={20} color={Brand.textSubtle} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         {editing ? (
           <View style={styles.editBar}>
             <Ionicons name="create-outline" size={16} color={Brand.primary} />
@@ -220,6 +333,15 @@ export default function ChatScreen() {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+
+      <ActionMenu
+        visible={!!menuFor}
+        title={menuFor ? nameOfSender(menuFor.senderId) : ''}
+        subtitle={menuFor ? messageTime(menuFor.sentAt) : ''}
+        preview={menuFor?.text}
+        actions={menuActions(menuFor)}
+        onClose={() => setMenuFor(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -250,10 +372,16 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: Brand.primary, borderBottomRightRadius: 6 },
   bubbleTheirs: { backgroundColor: Brand.surface, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: Brand.border },
   bubbleEditing: { opacity: 0.6 },
+  quote: { borderLeftWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 6 },
+  quoteMine: { borderLeftColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.16)' },
+  quoteTheirs: { borderLeftColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  quoteName: { fontSize: 12, fontWeight: '800', color: Brand.primary },
+  quoteText: { fontSize: 13, color: Brand.textMuted, marginTop: 1 },
   msgText: { fontSize: 15, color: Brand.text, lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', marginTop: 3 },
   meta: { fontSize: 10.5, color: Brand.textSubtle },
   metaMine: { color: 'rgba(255,255,255,0.8)' },
+  seen: { alignSelf: 'flex-end', fontSize: 11, fontWeight: '600', color: Brand.textSubtle, marginTop: 2, marginRight: 4 },
   editBar: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8,
     backgroundColor: Brand.primarySoft, borderTopWidth: 1, borderTopColor: Brand.primaryBorder,
