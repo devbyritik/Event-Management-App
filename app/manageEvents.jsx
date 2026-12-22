@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import EventCrewSheet from '../components/EventCrewSheet';
 import FilterTabs from '../components/FilterTabs';
 import ManageEventCard from '../components/ManageEventCard';
+import RaiseLimitSheet from '../components/RaiseLimitSheet';
 import { Brand, Shadow } from '../constants/brand';
 import { visibilityOf } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
@@ -50,6 +51,7 @@ export default function ManageEventsScreen() {
   const [ownLoading, setOwnLoading] = useState(true);
   const loading = (creator && ownLoading) || !crewLoaded;
   const [crewFor, setCrewFor] = useState(null); // event whose team is being edited
+  const [limitFor, setLimitFor] = useState(null); // event whose participant limit is being raised
   const events = useMemo(() => {
     const byId = new Map();
     [...crewEvents, ...ownEvents].forEach((e) => byId.set(e.id, e));
@@ -199,6 +201,7 @@ export default function ManageEventsScreen() {
       onOpen={() => router.push(`/event/${item.id}`)}
       onToggleFeatured={() => toggleFeatured(item)}
       onToggleVisibility={() => toggleVisibility(item)}
+      onRaiseLimit={() => setLimitFor(item)}
       onEditTeam={() => setCrewFor(item)}
       onPublish={() => router.push(`/results/${item.id}`)}
       onParticipants={() => router.push(`/participants/${item.id}`)}
@@ -253,6 +256,7 @@ export default function ManageEventsScreen() {
         </TouchableOpacity>
       )}
       {crewFor && <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} />}
+      {limitFor && <RaiseLimitSheet event={limitFor} onClose={() => setLimitFor(null)} />}
     </SafeAreaView>
   );
 }
