@@ -43,10 +43,10 @@ It is built with **Expo (React Native)** and **Firebase**, and it targets **Andr
 
 | Role | What they can do |
 |---|---|
-| **System Admin** | Manages the whole platform: all organisations, users and events |
-| **Organisation Admin** | Manages their own organisation, its departments and logo, and approves its events |
-| **Department Head** | Creates and manages events |
-| **User** | Browses and registers for events, joins teams, chats |
+| **Super Admin** | Manages the whole platform: all organisations, users and events |
+| **Organisation Manager** | Manages their own organisation, its departments and logo, and approves its events |
+| **Department Lead** | Creates and manages events |
+| **Normal User** | Browses and registers for events, joins teams, chats |
 
 ---
 
@@ -113,72 +113,6 @@ npm run tunnel     # use this if your phone and computer are on different networ
 Scan the QR code shown in the terminal with **Expo Go**.
 
 > The first account you create is a normal **User**. To get a **System Admin**, open the user's document in the `users` collection in the Firebase console and set `role` to `sysadmin`.
-
----
-
-## Scripts
-
-| Command | What it does |
-|---|---|
-| `npm start` | Start the Expo dev server |
-| `npm run android` | Start and open on Android |
-| `npm run tunnel` | Start with a tunnel (for Expo Go over different networks) |
-| `npm run web` | Run in the browser (limited support) |
-| `npm run lint` | Run ESLint |
-
----
-
-## Project structure
-
-```
-app/                 Screens (Expo Router: every file is a route)
-  (auth)/            Login and sign-up
-  (tabs)/            Bottom tabs: Home, Events, Messages, Profile
-  chat/[id].jsx      Chat screen
-  event/[id].jsx     Event details
-  idCards/[id].jsx   ID card designer and export
-  ...                Organisations, tickets, scanner, results, certificates, admin
-components/          Reusable UI (cards, sheets, menus, pickers, map)
-lib/                 App logic and Firebase helpers (chat, events, ID cards, uploads, ...)
-context/             Auth context (signed-in user and profile)
-constants/           Theme colours and role definitions
-hooks/  utils/       Small helpers
-assets/              Icons, splash and images
-firebaseConfig.ts    Firebase initialisation (reads the .env values)
-.eas/workflows/      EAS Workflows (CI/CD)
-eas.json             EAS Build profiles
-```
-
----
-
-## Build and deploy (CI/CD)
-
-The app uses **EAS** (Expo Application Services). The Firebase values for builds are stored as **EAS environment variables** (in the `preview` and `production` environments), not in the repo.
-
-### Build an Android APK
-
-```bash
-npm install -g eas-cli
-eas login
-eas build --profile preview --platform android
-```
-
-When the build finishes, EAS gives you a link to download and install the APK.
-
-### Automatic updates on every push
-
-[`.eas/workflows/publish-update.yml`](.eas/workflows/publish-update.yml) runs on every push to `main` and publishes an **EAS Update** to the `preview` channel. Installed preview builds download the new JavaScript the next time they open, so most changes don't need a new build.
-
-You **do** need a new build when you:
-- add or upgrade a package that contains native code
-- change native settings in `app.json` (permissions, plugins, icons)
-- change the app `version` (the runtime version follows it)
-
-To publish an update by hand:
-
-```bash
-eas update --channel preview --message "what changed"
-```
 
 ---
 
