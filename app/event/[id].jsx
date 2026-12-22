@@ -17,6 +17,7 @@ import { hasEventEnded } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
 import { entryRef } from '../../lib/registrations';
+import { hasLimit, isFull, saveRegistration, spotsLeft, spotsProblem } from '../../lib/capacity';
 import { isLegacyTeam, teamFit, teamSizeLabel, teamSizeOf, useMyTeams } from '../../lib/teams';
 import { hasGeo, openDirections, openInMaps } from '../../lib/places';
 import VenueMap from '../../components/VenueMap';
@@ -108,10 +109,11 @@ const EventDetailScreen = () => {
 
   // Registration closes the moment the event starts (live events can't be joined).
   const registrationClosed = ended || started;
+  const full = isFull(event);
 
   // --- REGISTRATION HANDLERS ---
   const handleRegisterPress = () => {
-    if (registrationClosed) return;
+    if (registrationClosed || full) return;
     if (event.type === 'Team') setIsTeamModalVisible(true);
     else handleRegistration(null);
   };
@@ -119,6 +121,7 @@ const EventDetailScreen = () => {
   // One registration per event per person:
   //   registrations/{eventId}_{myUid}  — the registration (for a team: every member's account)
   //   eventEntries/{eventId}_{uid}     — one per person, so nobody is registered twice
+  // Events with a participant limit also count the spots taken (see lib/capacity.js).
   // Then the QR ticket (one per registration; a team ticket admits the whole team).
   // Create / edit a team with this event's team size applied.
   const teamScreenParams = (extra = {}) => {
@@ -151,6 +154,12 @@ const EventDetailScreen = () => {
         );
         return;
       }
+    }
+    const noRoom = team && isLegacyTeam(team) ? null : spotsProblem(event, team ? team.memberIds.length : 1);
+    if (noRoom) {
+      setIsTeamModalVisible(false);
+      appAlert(noRoom.title, noRoom.message, undefined, { type: 'warning' });
+      return;
     }
     if (team && !isLegacyTeam(team) && pending.length && !skipPendingCheck) {
       setIsTeamModalVisible(false);
@@ -218,12 +227,10 @@ const EventDetailScreen = () => {
       ...(team ? { teamId: team.id, teamName: team.teamName, teamMembers } : {}),
     };
     try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'registrations', registrationId), registration);
-      memberIds.forEach((m) => batch.set(entryRef(event.id, m), { eventId: event.id, uid: m, registrationId }));
-      await batch.commit();
+      await saveRegistration({ event, registrationId, registration });
     } catch (error) {
-      appAlert('Could not register', error.code === 'permission-denied'
+      if (error.problem) appAlert(error.problem.title, error.problem.message, undefined, { type: 'warning' });
+      else appAlert('Could not register', error.code === 'permission-denied'
         ? 'You or a team member may already be registered, the team changed, or registration for this event is closed.'
         : 'Registration failed. Please check your connection and try again.', undefined, { type: 'error' });
       setIsRegistering(false);
@@ -263,7 +270,8 @@ const EventDetailScreen = () => {
 
   const results = event.results || {};
   const size = teamSizeOf(event);
-  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Registration Closed — Event is Live' : 'Register for Event';
+  const left = spotsLeft(event);
+  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Registration Closed — Event is Live' : full ? 'Event Full' : 'Register for Event';
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
@@ -343,7 +351,7 @@ const EventDetailScreen = () => {
           <DetailRow icon="cash-outline" label="Fee" value={event.fee > 0 ? `₹${event.fee}` : 'Free'} color={Brand.success} bg={Brand.successSoft} />
           <DetailRow icon="location-outline" label="Location" value={event.location || '—'} color={Brand.accentText} bg={Brand.accentSoft} />
           <DetailRow icon="people-outline" label="Type" value={event.type === 'Team' ? `Team · ${teamSizeLabel(event)}` : event.type} color={Brand.violet} bg={Brand.violetSoft} />
-          {event.maxParticipants ? <DetailRow icon="body-outline" label="Max participants" value={String(event.maxParticipants)} color={Brand.info} bg={Brand.infoSoft} /> : null}
+          {hasLimit(event) ? <DetailRow icon="body-outline" label="Max participants" value={left === null ? String(event.maxParticipants) : `${event.maxParticipants} · ${left === 0 ? 'Full' : `${left} spot${left !== 1 ? 's' : ''} left`}`} color={Brand.info} bg={Brand.infoSoft} /> : null}
           <DetailRow icon="play-circle-outline" label="Starts" value={formatDateTime(event.startDate)} />
           <DetailRow icon="stop-circle-outline" label="Ends" value={formatDateTime(event.endDate)} color={Brand.info} bg={Brand.infoSoft} />
           <DetailRow icon="business-outline" label="Organisation" value={event.orgName || 'Open event (no organisation)'} color={Brand.primary} bg={Brand.primarySoft} />
@@ -372,16 +380,16 @@ const EventDetailScreen = () => {
         )}
         {event.status === 'approved' && !isRegistered && (
           <TouchableOpacity
-            style={[styles.registerButton, (isRegistered || isRegistering || registrationClosed) && styles.disabledButton, isRegistered && styles.registeredButton]}
+            style={[styles.registerButton, (isRegistered || isRegistering || registrationClosed || full) && styles.disabledButton, isRegistered && styles.registeredButton]}
             onPress={handleRegisterPress}
-            disabled={isRegistered || isRegistering || registrationClosed}
+            disabled={isRegistered || isRegistering || registrationClosed || full}
             activeOpacity={0.85}
           >
             {isRegistering ? (
               <ActivityIndicator color={Brand.onPrimary} />
             ) : (
               <View style={styles.registerButtonContent}>
-                <Ionicons name={isRegistered ? 'checkmark-circle' : registrationClosed ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
+                <Ionicons name={isRegistered ? 'checkmark-circle' : registrationClosed || full ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
                 <Text style={[styles.registerButtonText, isRegistered && { color: Brand.success }]}>{registerLabel}</Text>
               </View>
             )}

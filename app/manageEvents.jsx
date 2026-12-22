@@ -26,6 +26,7 @@ import { db } from '../firebaseConfig';
 import useNow from '../hooks/useNow';
 import { hasEventEnded } from '../lib/results';
 import { appAlert } from '../lib/dialog';
+import { hasCount, hasLimit, startRegisteredCount } from '../lib/capacity';
 import { useMyCrewEvents } from '../lib/eventCrew';
 import { exportEventParticipants } from '../lib/participants';
 
@@ -40,6 +41,7 @@ export default function ManageEventsScreen() {
   const noOrg = orgAdmin && !myOrg;
   const backfilled = useRef(new Set());
   const unfeatured = useRef(new Set());
+  const counted = useRef(new Set());
   const creator = canCreateEvents(user?.role);
   // Events I was put on as Teacher / Volunteer (admins already see every event of theirs).
   const { events: crewEvents, loaded: crewLoaded } = useMyCrewEvents(isApprover ? null : user);
@@ -72,6 +74,14 @@ export default function ManageEventsScreen() {
       rows.sort((a, b) => (toDate(b.startDate)?.getTime() || 0) - (toDate(a.startDate)?.getTime() || 0));
       setOwnEvents(rows);
       setOwnLoading(false);
+      // One-time upgrade of events with a participant limit created before registrations were
+      // counted: nobody can register for them until this is done.
+      rows
+        .filter((e) => hasLimit(e) && !hasCount(e) && !hasEventEnded(e) && !counted.current.has(e.id))
+        .forEach((e) => {
+          counted.current.add(e.id);
+          startRegisteredCount(e.id).catch((err) => console.warn('Participant count failed:', e.id, err.message));
+        });
       // One-time upgrade of events created before audiences existed: mark them public
       // so they keep showing in Discover (admins only — the rules allow exactly this).
       if (sys || orgAdmin) {
