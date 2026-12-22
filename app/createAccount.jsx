@@ -82,11 +82,11 @@ export default function CreateAccountScreen() {
     if (!validate()) return;
     setSaving(true);
     try {
-      const { email } = await createStaffAccount({
+      const { email, verificationSent } = await createStaffAccount({
         actor: user, fullName, instituteId, phoneNumber, department, role, password,
         orgId: org.orgId, orgName: orgDoc?.name || org.orgName,
       });
-      setCreated({ name: fullName.trim(), loginId: email, email, role, password, orgName: orgDoc?.name || org.orgName });
+      setCreated({ name: fullName.trim(), loginId: email, email, role, password, orgName: orgDoc?.name || org.orgName, verificationSent });
     } catch (e) {
       if (e.code === 'auth/email-already-in-use') setErrors({ instituteId: 'An account with this email already exists' });
       else if (e.code === 'auth/invalid-email') setErrors({ instituteId: 'Enter a valid email address, e.g. name@gmail.com' });
@@ -108,7 +108,7 @@ export default function CreateAccountScreen() {
   // ---------- Success view ----------
   if (created) {
     const m = ROLE_META[created.role];
-    const shareText = `Your HeckFest ${m.label} account for ${created.orgName} is ready.\n\nLogin ID: ${created.loginId}\nPassword: ${created.password}\n\nA verification link was also sent to ${created.loginId}. Please keep this password private.`;
+    const shareText = `Your HeckFest ${m.label} account for ${created.orgName} is ready.\n\nLogin ID: ${created.loginId}\nPassword: ${created.password}\n\n${created.verificationSent ? `A verification link was also sent to ${created.loginId}. ` : ''}Please keep this password private.`;
     return (
       <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
         <ScrollView contentContainerStyle={styles.scroll}>
