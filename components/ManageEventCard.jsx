@@ -10,6 +10,7 @@ import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } fr
 import { Brand, DeepGradient, Radius, Shadow } from '../constants/brand';
 import { visibilityOf } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
+import { canRaiseLimit, hasCount, hasLimit } from '../lib/capacity';
 import { appAlert } from '../lib/dialog';
 import { CREW_KINDS, crewKindOf, crewOf, crewSummary } from '../lib/eventCrew';
 import { toRenderableUri } from './FeaturedEventCard';
@@ -55,7 +56,7 @@ function InfoRow({ icon, text, muted = false, action, onAction }) {
 
 export default function ManageEventCard({
   item, user, now, sys, isApprover, canApprove, canFeature, fullAccess, needsResults, exporting,
-  onOpen, onToggleFeatured, onToggleVisibility, onEditTeam, onPublish, onParticipants, onScan, onExport, onIdCards,
+  onOpen, onToggleFeatured, onToggleVisibility, onRaiseLimit, onEditTeam, onPublish, onParticipants, onScan, onExport, onIdCards,
 }) {
   const [failed, setFailed] = useState(false);
   const st = STATUS[item.status] || STATUS.pending;
@@ -134,6 +135,14 @@ export default function ManageEventCard({
             text={visibilityOf(item) === 'org' ? `Only ${item.orgName} members` : 'Open to everyone'}
             action={canAudience && approved ? 'Change' : null}
             onAction={onToggleVisibility}
+          />
+        ) : null}
+        {hasLimit(item) ? (
+          <InfoRow
+            icon="body-outline"
+            text={hasCount(item) ? `${item.registeredCount} of ${item.maxParticipants} participants registered` : `Limit: ${item.maxParticipants} participants`}
+            action={fullAccess && canRaiseLimit(item, now) ? 'Increase' : null}
+            onAction={onRaiseLimit}
           />
         ) : null}
         {showTeamRow ? (

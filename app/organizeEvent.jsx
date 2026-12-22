@@ -321,6 +321,7 @@ const OrganizeEventScreen = () => {
 
     const eventRef = await addDoc(collection(db, 'events'), {
       ...eventFields(),
+      ...(maxParticipants.trim() ? { registeredCount: 0 } : {}), // spots taken, see lib/capacity.js
       image: imageUrl,
       organizerId: user.uid,
       organizerName: user.fullName || '',

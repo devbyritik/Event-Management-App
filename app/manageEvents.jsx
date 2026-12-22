@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import EventCrewSheet from '../components/EventCrewSheet';
 import FilterTabs from '../components/FilterTabs';
 import ManageEventCard from '../components/ManageEventCard';
+import RaiseLimitSheet from '../components/RaiseLimitSheet';
 import { Brand, Shadow } from '../constants/brand';
 import { visibilityOf } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
@@ -26,6 +27,7 @@ import { db } from '../firebaseConfig';
 import useNow from '../hooks/useNow';
 import { hasEventEnded } from '../lib/results';
 import { appAlert } from '../lib/dialog';
+import { hasCount, hasLimit, startRegisteredCount } from '../lib/capacity';
 import { useMyCrewEvents } from '../lib/eventCrew';
 import { exportEventParticipants } from '../lib/participants';
 
@@ -40,6 +42,7 @@ export default function ManageEventsScreen() {
   const noOrg = orgAdmin && !myOrg;
   const backfilled = useRef(new Set());
   const unfeatured = useRef(new Set());
+  const counted = useRef(new Set());
   const creator = canCreateEvents(user?.role);
   // Events I was put on as Teacher / Volunteer (admins already see every event of theirs).
   const { events: crewEvents, loaded: crewLoaded } = useMyCrewEvents(isApprover ? null : user);
@@ -48,6 +51,7 @@ export default function ManageEventsScreen() {
   const [ownLoading, setOwnLoading] = useState(true);
   const loading = (creator && ownLoading) || !crewLoaded;
   const [crewFor, setCrewFor] = useState(null); // event whose team is being edited
+  const [limitFor, setLimitFor] = useState(null); // event whose participant limit is being raised
   const events = useMemo(() => {
     const byId = new Map();
     [...crewEvents, ...ownEvents].forEach((e) => byId.set(e.id, e));
@@ -72,6 +76,14 @@ export default function ManageEventsScreen() {
       rows.sort((a, b) => (toDate(b.startDate)?.getTime() || 0) - (toDate(a.startDate)?.getTime() || 0));
       setOwnEvents(rows);
       setOwnLoading(false);
+      // One-time upgrade of events with a participant limit created before registrations were
+      // counted: nobody can register for them until this is done.
+      rows
+        .filter((e) => hasLimit(e) && !hasCount(e) && !hasEventEnded(e) && !counted.current.has(e.id))
+        .forEach((e) => {
+          counted.current.add(e.id);
+          startRegisteredCount(e.id).catch((err) => console.warn('Participant count failed:', e.id, err.message));
+        });
       // One-time upgrade of events created before audiences existed: mark them public
       // so they keep showing in Discover (admins only — the rules allow exactly this).
       if (sys || orgAdmin) {
@@ -189,6 +201,7 @@ export default function ManageEventsScreen() {
       onOpen={() => router.push(`/event/${item.id}`)}
       onToggleFeatured={() => toggleFeatured(item)}
       onToggleVisibility={() => toggleVisibility(item)}
+      onRaiseLimit={() => setLimitFor(item)}
       onEditTeam={() => setCrewFor(item)}
       onPublish={() => router.push(`/results/${item.id}`)}
       onParticipants={() => router.push(`/participants/${item.id}`)}
@@ -243,6 +256,7 @@ export default function ManageEventsScreen() {
         </TouchableOpacity>
       )}
       {crewFor && <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} />}
+      {limitFor && <RaiseLimitSheet event={limitFor} onClose={() => setLimitFor(null)} />}
     </SafeAreaView>
   );
 }
