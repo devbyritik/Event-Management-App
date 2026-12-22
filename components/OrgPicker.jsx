@@ -5,7 +5,7 @@ import { Brand, Radius } from '../constants/brand';
 import { useOrganizations } from '../lib/organizations';
 
 // Tappable field that opens a searchable list of organisations.
-// value: { orgId, orgName } — orgId '' means "External / independent".
+// value: { orgId, orgName } — orgId '' means "Other" (not part of a listed organisation).
 export default function OrgPicker({ value, onChange, allowExternal = true, label = 'Organisation', placeholder = 'Choose your organisation', error, disabled = false }) {
   const { orgs, loading } = useOrganizations();
   const [open, setOpen] = useState(false);
@@ -14,10 +14,11 @@ export default function OrgPicker({ value, onChange, allowExternal = true, label
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = orgs.filter((o) => !q || `${o.name} ${o.city || ''} ${o.type || ''}`.toLowerCase().includes(q));
-    return allowExternal ? [{ id: '', name: 'External / Independent', external: true }, ...list] : list;
+    // "Other" is always the last option, like a standard dropdown.
+    return allowExternal ? [...list, { id: '', name: 'Other', external: true }] : list;
   }, [orgs, search, allowExternal]);
 
-  const selectedLabel = value?.orgId ? value.orgName : value?.orgId === '' && value?.chosen ? 'External / Independent' : '';
+  const selectedLabel = value?.orgId ? value.orgName : value?.orgId === '' && value?.chosen ? 'Other' : '';
 
   return (
     <View style={{ marginBottom: 16 }}>
@@ -70,12 +71,12 @@ export default function OrgPicker({ value, onChange, allowExternal = true, label
                     }}
                   >
                     <View style={[styles.icon, item.external && { backgroundColor: Brand.surfaceAlt }]}>
-                      <Ionicons name={item.external ? 'globe-outline' : 'business-outline'} size={18} color={item.external ? Brand.textMuted : Brand.primary} />
+                      <Ionicons name={item.external ? 'ellipsis-horizontal-circle-outline' : 'business-outline'} size={18} color={item.external ? Brand.textMuted : Brand.primary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>{item.name}</Text>
                       <Text style={styles.rowSub} numberOfLines={1}>
-                        {item.external ? 'Not part of any organisation — you can still join any event' : [item.type, item.city].filter(Boolean).join(' · ')}
+                        {item.external ? 'My organisation is not listed' : [item.type, item.city].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
                     {active ? <Ionicons name="checkmark-circle" size={20} color={Brand.primary} /> : null}

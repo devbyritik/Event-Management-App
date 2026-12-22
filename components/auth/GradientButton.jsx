@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Brand, BrandGradient, Radius } from '../../constants/brand';
 
-export default function GradientButton({ title, onPress, loading = false, disabled = false, style }) {
+export default function GradientButton({ title, onPress, loading = false, disabled = false, colors = BrandGradient, style }) {
   const scale = useSharedValue(1);
   const pressed = useSharedValue(0);
 
@@ -15,7 +15,7 @@ export default function GradientButton({ title, onPress, loading = false, disabl
   const inactive = loading || disabled;
 
   return (
-    <Animated.View style={[styles.shadow, inactive && { opacity: 0.6 }, style, containerStyle]}>
+    <Animated.View style={[styles.shadow, colors !== BrandGradient && { backgroundColor: colors[1], shadowColor: colors[1] }, inactive && { opacity: 0.6 }, style, containerStyle]}>
       <Pressable
         onPress={onPress}
         disabled={inactive}
@@ -31,7 +31,7 @@ export default function GradientButton({ title, onPress, loading = false, disabl
         accessibilityRole="button"
         accessibilityState={{ disabled: inactive, busy: loading }}
       >
-        <LinearGradient colors={BrandGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.button}>
+        <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.button}>
           <Animated.View style={[styles.overlay, overlayStyle]} pointerEvents="none" />
           {loading ? <ActivityIndicator color={Brand.onPrimary} /> : <Text style={styles.text}>{title}</Text>}
         </LinearGradient>

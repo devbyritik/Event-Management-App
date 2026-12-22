@@ -9,7 +9,7 @@ import { Brand } from '../../constants/brand';
 // per-render style change on the field, to minimise layout thrashing that
 // can dismiss the Android keyboard.
 const AuthInput = forwardRef(function AuthInput(
-  { label, hint, error, secure = false, style, onFocus, onBlur, ...inputProps },
+  { label, hint, error, secure = false, icon, dense = false, style, onFocus, onBlur, ...inputProps },
   ref
 ) {
   const [focused, setFocused] = useState(false);
@@ -19,9 +19,17 @@ const AuthInput = forwardRef(function AuthInput(
   const backgroundColor = focused || error ? Brand.surface : Brand.surfaceAlt;
 
   return (
-    <View style={[styles.wrapper, style]}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View style={[styles.field, { borderColor, backgroundColor }]}>
+    <View style={[styles.wrapper, dense && styles.wrapperDense, style]}>
+      {label ? <Text style={[styles.label, dense && styles.labelDense]}>{label}</Text> : null}
+      <View style={[styles.field, dense && styles.fieldDense, { borderColor, backgroundColor }]}>
+        {icon ? (
+          <Ionicons
+            name={icon}
+            size={18}
+            color={error ? Brand.error : focused ? Brand.primary : Brand.textSubtle}
+            style={styles.icon}
+          />
+        ) : null}
         <TextInput
           ref={ref}
           style={styles.input}
@@ -53,6 +61,10 @@ export default AuthInput;
 
 const styles = StyleSheet.create({
   wrapper: { marginBottom: 16 },
+  // `dense`: shorter field and tighter spacing (Sign-up).
+  wrapperDense: { marginBottom: 12 },
+  labelDense: { marginBottom: 6 },
+  fieldDense: { height: 46 },
   label: {
     fontSize: 13,
     fontWeight: '600',
@@ -75,6 +87,7 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     letterSpacing: 0.1,
   },
+  icon: { marginRight: 10 },
   errorText: { color: Brand.error, fontSize: 12.5, marginTop: 6, marginLeft: 2 },
   hintText: { color: Brand.textSubtle, fontSize: 12, marginTop: 6, marginLeft: 2 },
 });

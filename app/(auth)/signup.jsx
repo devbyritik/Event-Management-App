@@ -7,7 +7,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import AuthInput from '../../components/auth/AuthInput';
 import ChipSelect from '../../components/ChipSelect';
 import OrgPicker from '../../components/OrgPicker';
-import AuthLayout from '../../components/auth/AuthLayout';
+import LoginLayout, { LoginTheme } from '../../components/auth/LoginLayout';
 import GradientButton from '../../components/auth/GradientButton';
 import { Brand } from '../../constants/brand';
 import { useAuth } from '../../context/Authcontext';
@@ -68,6 +68,7 @@ export default function SignUpScreen() {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [focusedField, setFocusedField] = useState(null);
 
   const update = (setter, field) => (text) => {
     setter(text);
@@ -81,7 +82,7 @@ export default function SignUpScreen() {
     const emailError = emailProblem(instituteId);
     if (emailError) next.instituteId = emailError;
     if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
-    if (!org.chosen) next.org = 'Choose your organisation, or External / Independent';
+    if (!org.chosen) next.org = 'Choose your organisation, or pick "Other"';
     else if (org.orgId && !department) next.department = 'Choose your department';
     if (password.length < 6) next.password = 'Password must be at least 6 characters';
     if (!confirmPassword) next.confirmPassword = 'Re-enter your password';
@@ -140,10 +141,32 @@ export default function SignUpScreen() {
     }
   };
 
+  // Pause the login-style background animation while a field is focused.
+  const focusProps = (name) => ({
+    onFocus: () => setFocusedField(name),
+    onBlur: () => setFocusedField((f) => (f === name ? null : f)),
+  });
+
   return (
-    <AuthLayout compact heading="Create your account" subheading="Join HeckFest to register for events and stay in the loop.">
+    <LoginLayout
+      heading="Create Account"
+      compact
+      typing={focusedField !== null}
+      footer={(
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Already have an account? </Text>
+          <Link href="/login" replace asChild>
+            <Pressable hitSlop={8} accessibilityRole="link">
+              <Text style={styles.footerLink}>Log in</Text>
+            </Pressable>
+          </Link>
+        </View>
+      )}
+    >
       <AuthInput
+        dense
         label="Full name"
+        icon="person-outline"
         placeholder="e.g. Aarav Sharma"
         autoCapitalize="words"
         autoComplete="name"
@@ -151,30 +174,36 @@ export default function SignUpScreen() {
         returnKeyType="next"
         value={fullName}
         onChangeText={update(setFullName, 'fullName')}
+        {...focusProps('name')}
         onSubmitEditing={() => idRef.current?.focus()}
         submitBehavior="submit"
         error={errors.fullName}
       />
       <AuthInput
+        dense
         ref={idRef}
         label="Email address"
+        icon="mail-outline"
         placeholder="e.g. name@gmail.com"
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
         autoComplete="email"
         textContentType="emailAddress"
-        hint="Use a real inbox. We'll send a link to verify it."
+        hint="We'll send a link to verify it."
         returnKeyType="next"
         value={instituteId}
         onChangeText={update(setInstituteId, 'instituteId')}
+        {...focusProps('email')}
         onSubmitEditing={() => phoneRef.current?.focus()}
         submitBehavior="submit"
         error={errors.instituteId}
       />
       <AuthInput
+        dense
         ref={phoneRef}
         label="Phone number"
+        icon="call-outline"
         placeholder="98765 43210"
         keyboardType="phone-pad"
         autoComplete="tel"
@@ -183,6 +212,7 @@ export default function SignUpScreen() {
         returnKeyType="next"
         value={phoneNumber}
         onChangeText={update(setPhoneNumber, 'phoneNumber')}
+        {...focusProps('phone')}
         onSubmitEditing={() => passwordRef.current?.focus()}
         submitBehavior="submit"
         error={errors.phoneNumber}
@@ -190,7 +220,7 @@ export default function SignUpScreen() {
       <View style={styles.deptBlock}>
         <OrgPicker
           label="College / Organisation"
-          placeholder="Choose, or pick External / Independent"
+          placeholder="Choose your organisation"
           value={org}
           error={errors.org}
           onChange={(o) => { setOrg(o); setDepartment(''); setErrors((e) => ({ ...e, org: undefined, department: undefined })); }}
@@ -211,12 +241,14 @@ export default function SignUpScreen() {
             {errors.department ? <Text style={styles.deptError}>{errors.department}</Text> : null}
           </>
         ) : org.chosen ? (
-          <Text style={styles.deptHint}>You can join events from every organisation as an external participant.</Text>
+          <Text style={styles.deptHint}>You can still join events from every organisation.</Text>
         ) : null}
       </View>
       <AuthInput
+        dense
         ref={passwordRef}
         label="Password"
+        icon="lock-closed-outline"
         placeholder="At least 6 characters"
         secure
         autoCapitalize="none"
@@ -225,15 +257,18 @@ export default function SignUpScreen() {
         returnKeyType="next"
         value={password}
         onChangeText={update(setPassword, 'password')}
+        {...focusProps('password')}
         onSubmitEditing={() => confirmRef.current?.focus()}
         submitBehavior="submit"
         error={errors.password}
-        style={{ marginBottom: password && !errors.password ? 10 : 16 }}
+        style={{ marginBottom: password && !errors.password ? 8 : 12 }}
       />
       {!errors.password ? <StrengthMeter password={password} /> : null}
       <AuthInput
+        dense
         ref={confirmRef}
         label="Confirm password"
+        icon="shield-checkmark-outline"
         placeholder="Re-enter your password"
         secure
         autoCapitalize="none"
@@ -242,9 +277,10 @@ export default function SignUpScreen() {
         returnKeyType="go"
         value={confirmPassword}
         onChangeText={update(setConfirmPassword, 'confirmPassword')}
+        {...focusProps('confirm')}
         onSubmitEditing={handleSignUp}
         error={errors.confirmPassword}
-        style={{ marginBottom: 22 }}
+        style={{ marginBottom: 16 }}
       />
 
       {formError ? (
@@ -253,26 +289,17 @@ export default function SignUpScreen() {
         </Animated.View>
       ) : null}
 
-      <GradientButton title="Create account" onPress={handleSignUp} loading={loading} />
-
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Already have an account? </Text>
-        <Link href="/login" replace asChild>
-          <Pressable hitSlop={8}>
-            <Text style={styles.footerLink}>Log in</Text>
-          </Pressable>
-        </Link>
-      </View>
-    </AuthLayout>
+      <GradientButton title="Create account" onPress={handleSignUp} loading={loading} colors={LoginTheme.button} />
+    </LoginLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  deptBlock: { marginBottom: 18 },
+  deptBlock: { marginBottom: 8 },
   deptLabel: { fontSize: 13, fontWeight: '600', color: Brand.text, marginBottom: 10 },
   deptHint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: -6, lineHeight: 18 },
   deptError: { color: Brand.error, fontSize: 12.5, marginTop: 8, marginLeft: 2 },
-  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginLeft: 2 },
+  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, marginLeft: 2 },
   meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
   meterBar: { flex: 1, height: 4, borderRadius: 2 },
   meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
@@ -286,7 +313,7 @@ const styles = StyleSheet.create({
     borderColor: Brand.errorSoft,
   },
   formErrorText: { color: Brand.error, fontSize: 13.5 },
-  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 24, flexWrap: 'wrap' },
-  footerText: { color: Brand.textMuted, fontSize: 14 },
-  footerLink: { color: Brand.primary, fontSize: 14, fontWeight: '700' },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', paddingVertical: 6 },
+  footerText: { color: LoginTheme.inkMuted, fontSize: 14 },
+  footerLink: { color: LoginTheme.violet, fontSize: 14, fontWeight: '800' },
 });

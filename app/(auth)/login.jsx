@@ -3,9 +3,8 @@ import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/aut
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import AuthInput from '../../components/auth/AuthInput';
-import AuthLayout from '../../components/auth/AuthLayout';
+import LoginLayout, { LoginTheme } from '../../components/auth/LoginLayout';
 import GradientButton from '../../components/auth/GradientButton';
-import { Brand } from '../../constants/brand';
 import { auth } from '../../firebaseConfig';
 import { appAlert } from '../../lib/dialog';
 import { emailHasAccount, isValidEmail, normalizeEmail } from '../../lib/emailIndex';
@@ -37,6 +36,7 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [focusedField, setFocusedField] = useState(null);
 
   const clearError = (field) => {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
@@ -130,9 +130,23 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthLayout heading="Welcome back" subheading="Log in to continue to HeckFest.">
+    <LoginLayout
+      heading="Login"
+      typing={focusedField !== null}
+      footer={(
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>New to HeckFest? </Text>
+          <Link href="/signup" replace asChild>
+            <Pressable hitSlop={8} accessibilityRole="link">
+              <Text style={styles.footerLink}>Create an account</Text>
+            </Pressable>
+          </Link>
+        </View>
+      )}
+    >
       <AuthInput
         label="Email or Institute ID"
+        icon="person-outline"
         placeholder="e.g. name@gmail.com"
         autoCapitalize="none"
         autoCorrect={false}
@@ -141,6 +155,8 @@ export default function LoginScreen() {
         returnKeyType="next"
         value={instituteId}
         onChangeText={(t) => { setInstituteId(t); clearError('instituteId'); }}
+        onFocus={() => setFocusedField('id')}
+        onBlur={() => setFocusedField((f) => (f === 'id' ? null : f))}
         onSubmitEditing={() => passwordRef.current?.focus()}
         submitBehavior="submit"
         error={errors.instituteId}
@@ -148,6 +164,7 @@ export default function LoginScreen() {
       <AuthInput
         ref={passwordRef}
         label="Password"
+        icon="lock-closed-outline"
         placeholder="Enter your password"
         secure
         autoCapitalize="none"
@@ -156,33 +173,26 @@ export default function LoginScreen() {
         returnKeyType="go"
         value={password}
         onChangeText={(t) => { setPassword(t); clearError('password'); }}
+        onFocus={() => setFocusedField('password')}
+        onBlur={() => setFocusedField((f) => (f === 'password' ? null : f))}
         onSubmitEditing={handleLogin}
         error={errors.password}
-        style={{ marginBottom: 6 }}
+        style={{ marginBottom: 2 }}
       />
 
-      <Pressable onPress={handleForgotPassword} disabled={resetting} hitSlop={8} style={styles.forgot}>
+      <Pressable onPress={handleForgotPassword} disabled={resetting} hitSlop={8} style={styles.forgot} accessibilityRole="button">
         <Text style={styles.forgotText}>{resetting ? 'Sending link…' : 'Forgot password?'}</Text>
       </Pressable>
 
-      <GradientButton title="Log in" onPress={handleLogin} loading={loading} />
-
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>New to HeckFest? </Text>
-        <Link href="/signup" replace asChild>
-          <Pressable hitSlop={8}>
-            <Text style={styles.footerLink}>Create an account</Text>
-          </Pressable>
-        </Link>
-      </View>
-    </AuthLayout>
+      <GradientButton title="Log in" onPress={handleLogin} loading={loading} colors={LoginTheme.button} />
+    </LoginLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  forgot: { alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 16 },
-  forgotText: { color: Brand.primary, fontSize: 13.5, fontWeight: '600' },
-  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 28, flexWrap: 'wrap' },
-  footerText: { color: Brand.textMuted, fontSize: 14 },
-  footerLink: { color: Brand.primary, fontSize: 14, fontWeight: '700' },
+  forgot: { alignSelf: 'flex-end', paddingVertical: 10, marginBottom: 14 },
+  forgotText: { color: LoginTheme.violet, fontSize: 13.5, fontWeight: '700' },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', paddingVertical: 6 },
+  footerText: { color: LoginTheme.inkMuted, fontSize: 14 },
+  footerLink: { color: LoginTheme.violet, fontSize: 14, fontWeight: '800' },
 });
