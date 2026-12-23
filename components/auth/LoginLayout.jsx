@@ -34,7 +34,7 @@ export const LoginTheme = {
 };
 
 const BUBBLES = [
-  // Each icon is a HeckFest feature.
+  // Each icon is a Festangan feature.
   { icon: 'ticket', color: '#FB7185', size: 52, pos: { top: 14, left: '5%' }, tilt: -12, period: 2200 },        // QR entry tickets
   { icon: 'trophy', color: '#F59E0B', size: 46, pos: { top: 120, left: '1%' }, tilt: 8, period: 2600 },         // results & leaderboard
   { icon: 'chatbubbles', color: '#38BDF8', size: 34, pos: { top: 72, left: '22%' }, tilt: -6, period: 1900 },   // messages
@@ -146,7 +146,7 @@ export default function LoginLayout({ heading, typing = false, compact = false, 
           </View>
 
           <Animated.Text style={[styles.brand, compact && styles.brandCompact, titleStyle]} accessibilityRole="header">
-            Heck<Text style={{ color: LoginTheme.violet }}>Fest</Text>
+            Fest<Text style={{ color: LoginTheme.violet }}>angan</Text>
           </Animated.Text>
 
           <Animated.View style={[styles.ticket, cardStyle]}>

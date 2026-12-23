@@ -1,6 +1,6 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useRef } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -9,7 +9,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { Brand } from '../constants/brand';
 
 // Must match "imageWidth" in the expo-splash-screen plugin config in app.json
 // so the handoff from the native splash is seamless.
@@ -18,9 +17,18 @@ const LOGO = 180;
 // Tighter than before. Professional apps don't linger on the splash.
 const MIN_SHOW_MS = 1100;
 
-// Minimal, confident splash: the logo fades in and settles, then the brand
-// text slides up beneath it. No glow, no rotation, no rainbow gradient.
+// Festangan brand colours (must match the splash backgroundColor in app.json).
+const CREAM = '#FFF9F2';
+// Sizes of the two splash pieces cut from the design (assets/images).
+const WORDMARK = { w: 910, h: 200 };
+const ARCHES = { w: 1440, h: 850 };
+
+// Festangan splash: starts identical to the native splash (the arches "F" on
+// cream), then the logo settles up, the "Festangan" wordmark fades in beneath
+// it and the row of coral arches rises from the bottom.
 export default function AnimatedSplash({ ready, onFinish }) {
+  const { width } = useWindowDimensions();
+  const archesHeight = (width * ARCHES.h) / ARCHES.w;
   const shownAt = useRef(0);
   const hidden = useRef(false);
 
@@ -65,6 +73,9 @@ export default function AnimatedSplash({ ready, onFinish }) {
     opacity: textOpacity.value,
     transform: [{ translateY: 28 - 10 * textOpacity.value }],
   }));
+  const archesStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - textOpacity.value) * archesHeight }],
+  }));
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.root, rootStyle]} onLayout={onLayout} pointerEvents="none">
@@ -72,16 +83,21 @@ export default function AnimatedSplash({ ready, onFinish }) {
         <Image source={require('../assets/images/splash-icon.png')} style={{ width: LOGO, height: LOGO }} />
       </Animated.View>
       <View style={styles.textBlock}>
-        <Animated.Text style={[styles.title, textStyle]}>HECKFEST</Animated.Text>
-        <Animated.Text style={[styles.tagline, textStyle]}>DISCOVER · COMPETE · CELEBRATE</Animated.Text>
+        <Animated.Image
+          source={require('../assets/images/splash-wordmark.png')}
+          style={[{ width: 200, height: (200 * WORDMARK.h) / WORDMARK.w }, textStyle]}
+          accessibilityLabel="Festangan"
+        />
       </View>
+      <Animated.View style={[styles.arches, archesStyle]}>
+        <Image source={require('../assets/images/splash-arches.png')} style={{ width, height: archesHeight }} />
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: Brand.hero, alignItems: 'center', justifyContent: 'center', zIndex: 999 },
-  textBlock: { position: 'absolute', top: '58%', alignItems: 'center' },
-  title: { color: Brand.heroText, fontSize: 24, fontWeight: '800', letterSpacing: 7 },
-  tagline: { color: Brand.heroTextMuted, fontSize: 10.5, marginTop: 10, letterSpacing: 2.6, fontWeight: '600' },
+  root: { backgroundColor: CREAM, alignItems: 'center', justifyContent: 'center', zIndex: 999, overflow: 'hidden' },
+  textBlock: { position: 'absolute', top: '57%', alignItems: 'center' },
+  arches: { position: 'absolute', left: 0, right: 0, bottom: 0 },
 });
