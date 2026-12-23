@@ -117,15 +117,6 @@ const ProfileScreen = () => {
       <LinearGradient colors={['rgba(255,212,192,0.8)', 'rgba(255,212,192,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.3 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
-        {/* ---------- Title + Edit ---------- */}
-        <View style={styles.topRow}>
-          <Text style={styles.screenTitle}>Profile</Text>
-          <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/accountSettings')} hitSlop={8} accessibilityLabel="Edit profile">
-            <Ionicons name="create-outline" size={15} color={C.violet} />
-            <Text style={styles.editBtnText}>Edit</Text>
-          </TouchableOpacity>
-        </View>
-
         {/* ---------- Photo + stats ---------- */}
         <View style={styles.identityRow}>
           {/* Tap the picture to upload / change / remove it. */}
@@ -152,7 +143,12 @@ const ProfileScreen = () => {
 
         {/* ---------- Name · department, organisation · id ---------- */}
         <View style={styles.identityText}>
-          <Text style={styles.userName} numberOfLines={1}>{name}</Text>
+          <View style={styles.nameRow}>
+            <Text style={[styles.userName, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
+            <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/accountSettings')} hitSlop={10} accessibilityLabel="Edit profile">
+              <Ionicons name="create-outline" size={16} color={C.violet} />
+            </TouchableOpacity>
+          </View>
           {placeLine ? <Text style={styles.userWhere} numberOfLines={1}>{placeLine}</Text> : null}
           <Text style={styles.userId} numberOfLines={1}>{user.instituteId || user.email}</Text>
         </View>
@@ -235,17 +231,15 @@ const styles = StyleSheet.create({
   loginButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700' },
   container: { flex: 1, backgroundColor: '#F1ECFB' },
 
-  // Title + Edit
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 12 },
-  screenTitle: { fontSize: 24, fontWeight: '800', color: C.ink, letterSpacing: -0.5 },
+  // Edit: icon-only round button next to the name
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   editBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999,
+    width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
     backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line,
   },
-  editBtnText: { color: C.violet, fontSize: 13.5, fontWeight: '700' },
 
   // Photo + stats
-  identityRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginTop: 16 },
+  identityRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginTop: 14 },
   avatarRing: {
     width: 86, height: 86, borderRadius: 43, borderWidth: 3, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
     shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 3, backgroundColor: '#FFFFFF',
