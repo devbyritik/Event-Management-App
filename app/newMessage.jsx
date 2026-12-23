@@ -5,9 +5,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../components/Avatar';
-import { Brand, Radius } from '../constants/brand';
+import { Brand } from '../constants/brand';
 import { roleMeta } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { directConversationId, otherUidOf, useChatState, useConversations } from '../lib/chat';
@@ -104,6 +105,10 @@ export default function NewMessageScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {/* Pastel canvas (same as Home): lavender → pink → soft blue, peach glow top-right. */}
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <LinearGradient colors={['rgba(255,212,192,0.8)', 'rgba(255,212,192,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.3 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={styles.top}>
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color={Brand.textSubtle} />
         <TextInput
@@ -124,6 +129,7 @@ export default function NewMessageScreen() {
             <Ionicons name="close-circle" size={18} color={Brand.placeholder} />
           </TouchableOpacity>
         ) : null}
+      </View>
       </View>
 
       {typing ? (
@@ -173,20 +179,25 @@ export default function NewMessageScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.surface },
+  container: { flex: 1, backgroundColor: '#F3EEFC' },
+  top: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
   searchBox: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, margin: 16, marginBottom: 6, paddingHorizontal: 14, height: 48,
-    borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt, borderWidth: 1, borderColor: Brand.border,
+    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, height: 48,
+    borderRadius: 18, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#ECE8F6',
   },
   input: { flex: 1, fontSize: 15.5, color: Brand.text },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
-  section: { fontSize: 11.5, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
-  clear: { fontSize: 13, fontWeight: '700', color: Brand.primary, paddingTop: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
+  section: { fontSize: 11.5, fontWeight: '800', color: '#6B6390', letterSpacing: 1, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 8 },
+  clear: { fontSize: 13, fontWeight: '700', color: Brand.primary, paddingTop: 10 },
+  // Each person is a small white card.
+  row: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, marginHorizontal: 16, marginBottom: 8,
+    backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#ECE8F6',
+  },
   rowBody: { flex: 1, marginLeft: 12, marginRight: 8, minWidth: 0 },
-  name: { fontSize: 15.5, fontWeight: '700', color: Brand.text },
+  name: { fontSize: 15.5, fontWeight: '700', color: '#1F1A3D' },
   sub: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
   empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: 24 },
-  emptyText: { fontSize: 15, fontWeight: '700', color: Brand.text, marginTop: 10, textAlign: 'center' },
+  emptyText: { fontSize: 15, fontWeight: '700', color: '#1F1A3D', marginTop: 10, textAlign: 'center' },
   emptyHint: { fontSize: 13, color: Brand.textSubtle, marginTop: 4, textAlign: 'center' },
 });

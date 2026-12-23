@@ -24,7 +24,7 @@ SplashScreen.setOptions({ duration: 300, fade: true });
 // screens fighting over it.
 // Status bar is "light" (white icons) only on screens with a dark top:
 // the auth hero and the splash. Everything else uses a light top → dark icons.
-const LIGHT_STATUS_ROUTES = new Set(['(auth)']);
+const LIGHT_STATUS_ROUTES = new Set(['(auth)', '(tabs)/events']);
 const statusBarStyleFor = (segments) => {
   const [first, second] = segments;
   if (LIGHT_STATUS_ROUTES.has(first) || LIGHT_STATUS_ROUTES.has(`${first}/${second}`)) return 'light';
@@ -92,7 +92,16 @@ function RootNavigator() {
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
           <Stack.Screen name="verifyEmail" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
-          <Stack.Screen name="newMessage" options={{ ...modalScreen, title: 'New Message' }} />
+          <Stack.Screen
+            name="newMessage"
+            options={{
+              ...modalScreen,
+              title: 'New Message',
+              headerStyle: { backgroundColor: '#EEE8FF' },
+              headerTintColor: '#1F1A3D',
+              headerTitleStyle: { ...modalScreen.headerTitleStyle, color: '#1F1A3D' },
+            }}
+          />
           <Stack.Screen name="createTeam" options={{ ...modalScreen, title: 'Create a New Team' }} />
           <Stack.Screen name="myTeams" options={{ ...modalScreen, title: 'My Teams' }} />
           <Stack.Screen name="myCertificates" options={{ ...modalScreen, title: 'My Certificates' }} />
@@ -100,7 +109,7 @@ function RootNavigator() {
           <Stack.Screen name="updatePhoneNumber" options={{ ...modalScreen, title: 'Update Phone Number' }} />
           <Stack.Screen name="registeredEvents" options={{ ...modalScreen, title: 'Registered Events' }} />
           <Stack.Screen name="admin" options={{ ...modalScreen, title: 'Admin Panel' }} />
-          <Stack.Screen name="organizeEvent" options={{ ...modalScreen, title: '' }} />
+          <Stack.Screen name="organizeEvent" options={{ ...modalScreen, title: '', headerStyle: { backgroundColor: '#ECE6FF' } }} />
           <Stack.Screen name="changePassword" options={{ ...modalScreen, title: 'Change Password' }} />
           <Stack.Screen name="createAccount" options={{ ...modalScreen, title: 'Create Account' }} />
           <Stack.Screen name="leaderboard" options={{ ...modalScreen, title: 'Leaderboard' }} />

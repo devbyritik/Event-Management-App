@@ -84,7 +84,7 @@ export default function TabLayout() {
       })}
     >
       <Tabs.Screen name="index" options={{ title: 'Home', headerShown: false }} />
-      <Tabs.Screen name="events" options={{ title: 'Discover', headerTitleAlign: 'left' }} />
+      <Tabs.Screen name="events" options={{ title: 'Discover', headerShown: false }} />
       <Tabs.Screen
         name="messages"
         options={{
@@ -94,7 +94,7 @@ export default function TabLayout() {
           tabBarBadgeStyle: { backgroundColor: Brand.error, color: '#fff', fontSize: 10, fontWeight: '800' },
         }}
       />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', headerTitleAlign: 'left' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile', headerShown: false }} />
     </Tabs>
   );
 }

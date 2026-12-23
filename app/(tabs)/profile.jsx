@@ -7,8 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProfileAvatar, useProfilePhotoEditor } from '../../components/ProfilePhoto';
-import RoleBadge from '../../components/RoleBadge';
-import { Brand, DeepGradient, Radius, Shadow } from '../../constants/brand';
+import { Brand } from '../../constants/brand';
 import { canApproveEvents, canCreateEvents, canReviewRequests, isOrgAdmin, isSysAdmin } from '../../constants/roles';
 import { canManageDesigns } from '../../lib/certificateTemplates';
 import { useMyCrewEvents } from '../../lib/eventCrew';
@@ -19,21 +18,29 @@ import { useMyRegistrations } from '../../lib/registrations';
 import { useMyTeams } from '../../lib/teams';
 import { appAlert } from '../../lib/dialog';
 
-// Colored rounded-square icon used in the profile menu rows.
-const MenuIcon = ({ name, color = Brand.primary, bg = Brand.primarySoft }) => (
-  <View style={[styles.menuIcon, { backgroundColor: bg }]}>
-    <Ionicons name={name} size={20} color={color} />
-  </View>
-);
+// Profile palette (soft, like Home).
+const C = {
+  ink: '#1F1A3D',
+  muted: '#5B5678',
+  violet: '#4F46E5',
+  trophy: '#C2410C',
+  logout: '#C4262C',
+  rowIcon: '#4B4570',
+  line: '#E9E5F5',
+};
 
-const MenuItem = ({ icon, color, bg, label, sub, onPress, last }) => (
-  <TouchableOpacity style={[styles.menuItem, last && styles.menuItemLast]} onPress={onPress} activeOpacity={0.7}>
-    <MenuIcon name={icon} color={color} bg={bg} />
-    <View style={{ flex: 1, marginLeft: 14 }}>
-      <Text style={styles.menuItemText}>{label}</Text>
-      {sub ? <Text style={styles.menuItemSub}>{sub}</Text> : null}
+// One menu row: plain outlined icon, label (+ optional line under it), chevron.
+// The thin line between rows starts after the icon.
+const MenuItem = ({ icon, label, sub, onPress, last }) => (
+  <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.7}>
+    <Ionicons name={icon} size={22} color={C.rowIcon} style={styles.menuIcon} />
+    <View style={[styles.menuBody, !last && styles.menuBodyLine]}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.menuItemText}>{label}</Text>
+        {sub ? <Text style={styles.menuItemSub} numberOfLines={1}>{sub}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={17} color="#A39DC0" />
     </View>
-    <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
   </TouchableOpacity>
 );
 
@@ -101,89 +108,83 @@ const ProfileScreen = () => {
   const name = user.fullName || 'User';
   const staff = canCreateEvents(user.role);
 
-  return (
-    <SafeAreaView style={styles.container} edges={['left', 'right']}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
-        {/* Profile card: identity + all stats together */}
-        <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.profileCard}>
-          <View style={styles.headerGlow} pointerEvents="none" />
-          <View style={styles.identityRow}>
-            {/* Tap the picture to upload / change / remove it. */}
-            <TouchableOpacity style={styles.avatarRing} onPress={photo.openMenu} activeOpacity={0.85} disabled={!!photo.busy}
-              accessibilityLabel={photo.hasPhoto ? 'Change profile picture' : 'Upload profile picture'}>
-              <ProfileAvatar user={user} size={68} maxInitials={2} fallbackStyle={styles.avatarFallback} textStyle={styles.avatarInitials} />
-              <View style={styles.cameraBadge}>
-                {photo.busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="camera" size={13} color="#fff" />}
-              </View>
-            </TouchableOpacity>
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <View style={styles.nameRow}>
-                <Text style={[styles.userName, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
-                <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/accountSettings')} hitSlop={8} accessibilityLabel="Edit profile">
-                  <Ionicons name="create-outline" size={14} color="#fff" />
-                  <Text style={styles.editBtnText}>Edit</Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.idRow}>
-                <Ionicons name="id-card-outline" size={13} color={Brand.heroTextMuted} />
-                <Text style={styles.userId} numberOfLines={1}>{user.instituteId || user.email}</Text>
-              </View>
-              <View style={styles.orgRow}>
-                <Ionicons name={user.orgId ? 'business-outline' : 'globe-outline'} size={13} color={Brand.heroTextMuted} />
-                <Text style={styles.userId} numberOfLines={1}>{user.orgName || (isSysAdmin(user.role) ? 'Platform' : 'External user')}</Text>
-              </View>
-              <View style={styles.badgeRow}>
-                <RoleBadge role={user.role} onDark />
-                {user.department ? (
-                  <View style={styles.deptPill}><Text style={styles.deptText} numberOfLines={1}>{user.department}</Text></View>
-                ) : null}
-              </View>
-            </View>
-          </View>
+  const placeLine = [user.department, user.orgName || (isSysAdmin(user.role) ? 'Platform' : 'External user')].filter(Boolean).join(', ');
 
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* Pastel canvas (same as Home). */}
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <LinearGradient colors={['rgba(255,212,192,0.8)', 'rgba(255,212,192,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.3 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
+        {/* ---------- Title + Edit ---------- */}
+        <View style={styles.topRow}>
+          <Text style={styles.screenTitle}>Profile</Text>
+          <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/accountSettings')} hitSlop={8} accessibilityLabel="Edit profile">
+            <Ionicons name="create-outline" size={15} color={C.violet} />
+            <Text style={styles.editBtnText}>Edit</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ---------- Photo + stats ---------- */}
+        <View style={styles.identityRow}>
+          {/* Tap the picture to upload / change / remove it. */}
+          <TouchableOpacity style={styles.avatarRing} onPress={photo.openMenu} activeOpacity={0.85} disabled={!!photo.busy}
+            accessibilityLabel={photo.hasPhoto ? 'Change profile picture' : 'Upload profile picture'}>
+            <ProfileAvatar user={user} size={80} maxInitials={2} fallbackStyle={styles.avatarFallback} textStyle={styles.avatarInitials} />
+            <View style={styles.cameraBadge}>
+              {photo.busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="camera" size={14} color="#fff" />}
+            </View>
+          </TouchableOpacity>
           <View style={styles.statsRow}>
             {[
-              [eventsJoinedCount, 'Events Joined', () => router.push('/registeredEvents')],
-              [teamCount, 'My Teams', () => router.push('/myTeams')],
-              [certificateCount, 'Certificates', () => router.push('/myCertificates')],
-            ].map(([value, label, onPress], i) => (
-              <TouchableOpacity key={label} style={[styles.statBox, i > 0 && styles.statDivider]} onPress={onPress} activeOpacity={0.7}>
+              [eventsJoinedCount, eventsJoinedCount === 1 ? 'Event' : 'Events', () => router.push('/registeredEvents')],
+              [teamCount, teamCount === 1 ? 'Team' : 'Teams', () => router.push('/myTeams')],
+              [certificateCount, certificateCount === 1 ? 'Certificate' : 'Certificates', () => router.push('/myCertificates')],
+            ].map(([value, label, onPress]) => (
+              <TouchableOpacity key={label} style={styles.statBox} onPress={onPress} activeOpacity={0.7}>
                 <Text style={styles.statNumber}>{value}</Text>
-                <Text style={styles.statLabel}>{label}</Text>
+                <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
               </TouchableOpacity>
             ))}
           </View>
-
-          <TouchableOpacity style={styles.rankRow} onPress={() => router.push('/leaderboard')} activeOpacity={0.8}>
-            <Ionicons name="trophy" size={18} color={Brand.heroAccent} />
-            <Text style={styles.rankText}>
-              {rank?.rank ? <>Rank <Text style={styles.rankStrong}>#{rank.rank}</Text></> : <Text style={styles.rankStrong}>Not ranked yet</Text>}
-              {'  ·  '}
-              <Text style={styles.rankStrong}>{rank?.points ?? 0}</Text> points
-            </Text>
-            <Ionicons name="chevron-forward" size={16} color={Brand.heroTextMuted} />
-          </TouchableOpacity>
-        </LinearGradient>
-
-        <Text style={styles.menuHeading}>MY ACTIVITY</Text>
-        <View style={styles.menuContainer}>
-          <MenuItem icon="calendar-outline" label="My Registered Events" onPress={() => router.push('/registeredEvents')} />
-          <MenuItem icon="people-outline" color={Brand.violet} bg={Brand.violetSoft} label="My Teams" onPress={() => router.push('/myTeams')} />
-          <MenuItem icon="ribbon-outline" color={Brand.success} bg={Brand.successSoft} label="My Certificates" onPress={() => router.push('/myCertificates')} />
-          <MenuItem icon="trophy-outline" color={Brand.accentText} bg={Brand.accentSoft} label="Leaderboard" sub="See where you stand" onPress={() => router.push('/leaderboard')} last />
         </View>
 
-        <Text style={styles.menuHeading}>EVENTS</Text>
+        {/* ---------- Name · department, organisation · id ---------- */}
+        <View style={styles.identityText}>
+          <Text style={styles.userName} numberOfLines={1}>{name}</Text>
+          {placeLine ? <Text style={styles.userWhere} numberOfLines={1}>{placeLine}</Text> : null}
+          <Text style={styles.userId} numberOfLines={1}>{user.instituteId || user.email}</Text>
+        </View>
+
+        {/* ---------- Leaderboard ---------- */}
+        <TouchableOpacity style={styles.rankRow} onPress={() => router.push('/leaderboard')} activeOpacity={0.8} accessibilityLabel="Open leaderboard">
+          <Ionicons name="trophy-outline" size={19} color={C.trophy} />
+          <Text style={styles.rankText} numberOfLines={1}>
+            {rank?.rank ? <><Text style={styles.rankStrong}>Rank #{rank.rank}</Text> on the leaderboard</> : <Text style={styles.rankStrong}>Not ranked yet</Text>}
+          </Text>
+          <Text style={styles.rankPoints}>{rank?.points ?? 0} points</Text>
+          <Ionicons name="chevron-forward" size={16} color="#A39DC0" />
+        </TouchableOpacity>
+
+        <Text style={styles.menuHeading}>My activity</Text>
+        <View style={styles.menuContainer}>
+          <MenuItem icon="calendar-outline" label="My Registered Events" onPress={() => router.push('/registeredEvents')} />
+          <MenuItem icon="people-outline" label="My Teams" onPress={() => router.push('/myTeams')} />
+          <MenuItem icon="ribbon-outline" label="My Certificates" onPress={() => router.push('/myCertificates')} last />
+        </View>
+
+        <Text style={styles.menuHeading}>Events</Text>
         <View style={styles.menuContainer}>
           {canReviewRequests(user.role) ? (
-            <MenuItem icon="file-tray-full-outline" color={Brand.info} bg={Brand.infoSoft} label="Review Event Requests"
+            <MenuItem icon="file-tray-full-outline" label="Review Event Requests"
               sub={isSysAdmin(user.role) ? 'From external users' : isOrgAdmin(user.role) ? `From all departments of ${user.orgName || 'your organisation'}` : `From ${user.department || 'your department'}`}
               onPress={() => router.push('/eventRequests')} />
           ) : (
             user.orgId ? (
-              <MenuItem icon="paper-plane-outline" color={Brand.info} bg={Brand.infoSoft} label="My Event Requests" sub="Pitch an event to your Head" onPress={() => router.push('/eventRequests')} />
+              <MenuItem icon="paper-plane-outline" label="My Event Requests" sub="Pitch an event to your Head" onPress={() => router.push('/eventRequests')} />
             ) : (
-              <MenuItem icon="business-outline" color={Brand.info} bg={Brand.infoSoft} label="Join your organisation" sub="Needed to request events" onPress={() => router.push('/joinOrganization')} />
+              <MenuItem icon="business-outline" label="Join your organisation" sub="Needed to request events" onPress={() => router.push('/joinOrganization')} />
             )
           )}
           {staff && (
@@ -193,33 +194,33 @@ const ProfileScreen = () => {
             <MenuItem icon="construct-outline" label="Manage Events" sub={`${crewCount} event${crewCount !== 1 ? 's' : ''} you help run · participants & QR check-in`} onPress={() => router.push('/manageEvents')} />
           )}
           {canManageDesigns(user) && (
-            <MenuItem icon="color-palette-outline" color={Brand.violet} bg={Brand.violetSoft} label="Certificate Designs" sub="Upload & reuse PNG / JPG certificates" onPress={() => router.push('/certificateDesigns')} />
+            <MenuItem icon="color-palette-outline" label="Certificate Designs" sub="Upload & reuse PNG / JPG certificates" onPress={() => router.push('/certificateDesigns')} />
           )}
           {canApproveEvents(user.role) && (
-            <MenuItem icon="shield-checkmark-outline" color={Brand.error} bg={Brand.errorBg} label="Admin Panel" sub="Approvals, users & roles" onPress={() => router.push('/admin')} />
+            <MenuItem icon="shield-checkmark-outline" label="Admin Panel" sub="Approvals, users & roles" onPress={() => router.push('/admin')} />
           )}
           {isSysAdmin(user.role) && (
-            <MenuItem icon="business-outline" color={Brand.accentText} bg={Brand.accentSoft} label="Organisations" sub="Colleges, schools & companies" onPress={() => router.push('/organizations')} />
+            <MenuItem icon="business-outline" label="Organisations" sub="Colleges, schools & companies" onPress={() => router.push('/organizations')} />
           )}
           {isOrgAdmin(user.role) && user.orgId ? (
-            <MenuItem icon="business-outline" color={Brand.accentText} bg={Brand.accentSoft} label={user.orgName || 'My Organisation'} sub="Departments & staff" onPress={() => router.push(`/organization/${user.orgId}`)} />
+            <MenuItem icon="business-outline" label={user.orgName || 'My Organisation'} sub="Departments & staff" onPress={() => router.push(`/organization/${user.orgId}`)} />
           ) : null}
           {(staff || user.orgId) ? (
-            <MenuItem icon="add-circle-outline" color={Brand.success} bg={Brand.successSoft} label={staff ? 'Create Event' : 'Request an Event'} onPress={() => router.push('/organizeEvent')} last />
+            <MenuItem icon="add-circle-outline" label={staff ? 'Create Event' : 'Request an Event'} onPress={() => router.push('/organizeEvent')} last />
           ) : (
-            <MenuItem icon="compass-outline" color={Brand.success} bg={Brand.successSoft} label="Discover events" sub="Join public events of every organisation" onPress={() => router.push('/events')} last />
+            <MenuItem icon="compass-outline" label="Discover events" sub="Join public events of every organisation" onPress={() => router.push('/events')} last />
           )}
         </View>
 
-        <Text style={styles.menuHeading}>ACCOUNT</Text>
+        <Text style={styles.menuHeading}>Account</Text>
         <View style={styles.menuContainer}>
-          <MenuItem icon="settings-outline" color={Brand.textMuted} bg={Brand.surfaceAlt} label="Account Settings" onPress={() => router.push('/accountSettings')} />
-          <MenuItem icon="key-outline" color={Brand.primary} bg={Brand.primarySoft} label="Change Password" onPress={() => router.push('/changePassword')} />
-          <MenuItem icon="help-circle-outline" color={Brand.info} bg={Brand.infoSoft} label="Help & Support" onPress={handleHelpPress} last />
+          <MenuItem icon="settings-outline" label="Account Settings" onPress={() => router.push('/accountSettings')} />
+          <MenuItem icon="key-outline" label="Change Password" onPress={() => router.push('/changePassword')} />
+          <MenuItem icon="help-circle-outline" label="Help & Support" onPress={handleHelpPress} last />
         </View>
 
-        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={20} color={Brand.error} />
+        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} hitSlop={8}>
+          <Ionicons name="log-out-outline" size={20} color={C.logout} />
           <Text style={styles.logoutButtonText}>Logout</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -230,43 +231,64 @@ const ProfileScreen = () => {
 const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas, padding: 20 },
   centeredText: { fontSize: 15, color: Brand.textMuted, marginTop: 12 },
-  loginButton: { marginTop: 20, backgroundColor: Brand.primary, paddingVertical: 12, paddingHorizontal: 30, borderRadius: Radius.md },
+  loginButton: { marginTop: 20, backgroundColor: Brand.primary, paddingVertical: 12, paddingHorizontal: 30, borderRadius: 12 },
   loginButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700' },
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  profileCard: { marginHorizontal: 16, marginTop: 4, borderRadius: Radius.xl, padding: 18, overflow: 'hidden', ...Shadow.lg },
-  headerGlow: { position: 'absolute', top: -70, right: -50, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(249,115,22,0.14)' },
-  identityRow: { flexDirection: 'row', alignItems: 'center' },
-  avatarRing: { padding: 3, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
-  avatarFallback: { backgroundColor: Brand.primary },
-  avatarInitials: { color: '#fff', fontSize: 24, fontWeight: '800' },
-  cameraBadge: { position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: Brand.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Brand.hero },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
-  editBtnText: { color: '#fff', fontSize: 11.5, fontWeight: '700' },
-  userName: { fontSize: 21, fontWeight: '800', color: Brand.heroText, letterSpacing: -0.3 },
-  idRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
-  orgRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
-  userId: { fontSize: 13, color: Brand.heroTextMuted, fontWeight: '600', marginLeft: 5, flex: 1 },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  deptPill: { backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, maxWidth: 170 },
-  deptText: { color: Brand.heroTextMuted, fontSize: 11, fontWeight: '700' },
-  statsRow: { flexDirection: 'row', marginTop: 18, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: Radius.md, paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  statBox: { flex: 1, alignItems: 'center' },
-  statDivider: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.14)' },
-  statNumber: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
-  statLabel: { fontSize: 11.5, color: Brand.heroTextMuted, marginTop: 2, fontWeight: '600', textAlign: 'center' },
-  rankRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, backgroundColor: 'rgba(249,115,22,0.16)', borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10 },
-  rankText: { flex: 1, color: Brand.heroTextMuted, marginLeft: 8, fontSize: 13.5 },
-  rankStrong: { color: '#FFFFFF', fontWeight: '800' },
-  menuHeading: { fontSize: 11.5, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1.2, marginTop: 24, marginBottom: 10, marginHorizontal: 24 },
-  menuContainer: { marginHorizontal: 16, backgroundColor: Brand.surface, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  menuItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: Brand.border },
-  menuItemLast: { borderBottomWidth: 0 },
-  menuIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  menuItemText: { fontSize: 15.5, fontWeight: '600', color: Brand.text },
-  menuItemSub: { fontSize: 12, color: Brand.textSubtle, marginTop: 1 },
-  logoutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 16, marginTop: 24, backgroundColor: Brand.errorBg, borderWidth: 1, borderColor: Brand.errorSoft, paddingVertical: 14, borderRadius: Radius.md },
-  logoutButtonText: { color: Brand.error, marginLeft: 8, fontSize: 16, fontWeight: '700' },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+
+  // Title + Edit
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 12 },
+  screenTitle: { fontSize: 24, fontWeight: '800', color: C.ink, letterSpacing: -0.5 },
+  editBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999,
+    backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line,
+  },
+  editBtnText: { color: C.violet, fontSize: 13.5, fontWeight: '700' },
+
+  // Photo + stats
+  identityRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginTop: 16 },
+  avatarRing: {
+    width: 86, height: 86, borderRadius: 43, borderWidth: 3, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 3, backgroundColor: '#FFFFFF',
+  },
+  avatarFallback: { backgroundColor: '#E4DEFF' },
+  avatarInitials: { color: C.violet, fontSize: 26, fontWeight: '800' },
+  cameraBadge: {
+    position: 'absolute', right: -4, bottom: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: C.violet,
+    alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF',
+  },
+  statsRow: { flex: 1, flexDirection: 'row', marginLeft: 12 },
+  statBox: { flex: 1, alignItems: 'center', paddingVertical: 6 },
+  statNumber: { fontSize: 21, fontWeight: '800', color: C.ink },
+  statLabel: { fontSize: 12.5, color: C.muted, marginTop: 1 },
+
+  // Name · where · id
+  identityText: { paddingHorizontal: 20, marginTop: 12 },
+  userName: { fontSize: 21, fontWeight: '800', color: C.ink, letterSpacing: -0.3 },
+  userWhere: { fontSize: 14.5, color: C.ink, marginTop: 3 },
+  userId: { fontSize: 12.5, color: C.muted, marginTop: 2 },
+
+  // Leaderboard card
+  rankRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 14, height: 46, paddingHorizontal: 14,
+    borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line,
+  },
+  rankText: { flex: 1, fontSize: 14, color: C.ink },
+  rankStrong: { fontWeight: '800' },
+  rankPoints: { fontSize: 13.5, color: C.muted },
+
+  // Menu cards
+  menuHeading: { fontSize: 16, fontWeight: '800', color: C.ink, marginTop: 22, marginBottom: 10, marginHorizontal: 22 },
+  menuContainer: { marginHorizontal: 20, backgroundColor: '#FFFFFF', borderRadius: 22, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
+  menuItem: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
+  menuIcon: { width: 24, marginRight: 14 },
+  menuBody: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 10, paddingRight: 14 },
+  menuBodyLine: { borderBottomWidth: 1, borderBottomColor: C.line },
+  menuItemText: { fontSize: 15.5, fontWeight: '500', color: C.ink },
+  menuItemSub: { fontSize: 12.5, color: C.muted, marginTop: 1 },
+
+  // Logout: plain red text button
+  logoutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginTop: 22, paddingVertical: 10, paddingHorizontal: 20 },
+  logoutButtonText: { color: C.logout, marginLeft: 8, fontSize: 16, fontWeight: '700' },
 });
 
 export default ProfileScreen;

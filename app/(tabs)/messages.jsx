@@ -1,13 +1,15 @@
 // Messages tab — your conversations, most recent first, updated live.
-// Header: your name on the left; search + "new conversation" buttons on the right.
+// Pastel background (like Home); header: avatar, your name over a big "Messages", new-message button.
+// Search bar always visible; conversations sit in one white rounded panel.
 // Search filters your conversations by name or message; "Search everyone" continues in New Message.
 // Long-press a chat → Pin / Mute / Mark as unread / Delete (all private to you).
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ActionMenu from '../../components/ActionMenu';
 import Avatar from '../../components/Avatar';
 import { Brand, Radius } from '../../constants/brand';
@@ -22,6 +24,7 @@ import { appAlert } from '../../lib/dialog';
 export default function MessagesScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const now = useNow(60000);
   const uid = user?.uid;
   const { items: allItems, loading } = useConversations(uid);
@@ -30,7 +33,6 @@ export default function MessagesScreen() {
   const items = visibleConversations(allItems, chatState);
   const [menuFor, setMenuFor] = useState(null); // the long-pressed chat
 
-  const [searchOpen, setSearchOpen] = useState(false);
   const [term, setTerm] = useState('');
   const query = term.trim().toLowerCase();
   const nameOf = (c) => c.participants?.[otherUidOf(c.id, uid)]?.name || '';
@@ -39,7 +41,7 @@ export default function MessagesScreen() {
         || (c.lastMessage?.text || '').toLowerCase().includes(query))
     : items;
 
-  const closeSearch = () => { setSearchOpen(false); setTerm(''); Keyboard.dismiss(); };
+  const closeSearch = () => { setTerm(''); Keyboard.dismiss(); };
   const searchEveryone = () => {
     const q = term.trim();
     closeSearch();
@@ -83,7 +85,7 @@ export default function MessagesScreen() {
     ];
   };
 
-  const renderItem = ({ item }) => {
+  const renderItem = ({ item, index }) => {
     const otherUid = otherUidOf(item.id, uid);
     const other = item.participants?.[otherUid] || {};
     const unread = isConversationUnread(item, uid, reads);
@@ -92,19 +94,23 @@ export default function MessagesScreen() {
     const isMuted = !!muted[item.id];
     return (
       <TouchableOpacity
-        style={[styles.row, menuFor?.id === item.id && { backgroundColor: Brand.surfaceAlt }]}
+        style={[
+          styles.row, index === 0 && styles.rowFirst, index === shown.length - 1 && styles.rowLast,
+          menuFor?.id === item.id && { backgroundColor: '#F4F1FD' },
+        ]}
         activeOpacity={0.7}
         onPress={() => openConversation(item)}
         onLongPress={() => openMenu(item)}
         delayLongPress={350}
       >
+        {index > 0 ? <View style={styles.separator} /> : null}
         <Avatar name={other.name} id={otherUid} size={50} />
         <View style={styles.rowBody}>
           <View style={styles.rowTop}>
             <Text style={[styles.name, unread && styles.nameUnread]} numberOfLines={1}>{other.name || 'User'}</Text>
             {isMuted ? <Ionicons name="notifications-off" size={14} color={Brand.placeholder} style={{ marginRight: 6 }} /> : null}
             {pinned[item.id] ? <Ionicons name="pin" size={14} color={Brand.primary} style={{ marginRight: 6 }} /> : null}
-            <Text style={[styles.time, unread && { color: Brand.primary, fontWeight: '700' }]}>{chatListTime(item.lastMessageAt, now)}</Text>
+            <Text style={[styles.time, unread && { color: Brand.primary, fontWeight: '800' }]}>{chatListTime(item.lastMessageAt, now)}</Text>
           </View>
           <View style={styles.rowTop}>
             <Text style={[styles.preview, unread && styles.previewUnread]} numberOfLines={1}>
@@ -121,21 +127,18 @@ export default function MessagesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <View style={styles.header}>
-        <Avatar name={user?.fullName} id={uid} size={40} />
-        <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={styles.headerName} numberOfLines={1}>{user?.fullName || 'Messages'}</Text>
-          <Text style={styles.headerSub}>Messages</Text>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
+      {/* Pastel canvas (same as Home): lavender → pink → soft blue, peach glow top-right. */}
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <LinearGradient colors={['rgba(255,212,192,0.8)', 'rgba(255,212,192,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.3 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
+
+      {/* ---------- Header: avatar · your name over a big "Messages" · new message ---------- */}
+      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
+        <Avatar name={user?.fullName} id={uid} size={52} />
+        <View style={{ flex: 1, marginLeft: 14 }}>
+          <Text style={styles.headerName} numberOfLines={1}>{user?.fullName || ''}</Text>
+          <Text style={styles.headerTitle}>Messages</Text>
         </View>
-        <TouchableOpacity
-          style={[styles.newBtn, { marginRight: 10 }, searchOpen && { backgroundColor: Brand.primary }]}
-          onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-          accessibilityLabel={searchOpen ? 'Close search' : 'Search conversations'}
-          hitSlop={6}
-        >
-          <Ionicons name="search" size={20} color={searchOpen ? Brand.onPrimary : Brand.primary} />
-        </TouchableOpacity>
         <TouchableOpacity
           style={styles.newBtn}
           onPress={() => router.push('/newMessage')}
@@ -146,29 +149,29 @@ export default function MessagesScreen() {
         </TouchableOpacity>
       </View>
 
-      {searchOpen ? (
-        <View style={styles.searchWrap}>
-          <View style={styles.searchBox}>
-            <Ionicons name="search" size={17} color={Brand.placeholder} />
-            <TextInput
-              style={styles.searchInput}
-              value={term}
-              onChangeText={setTerm}
-              placeholder="Search chats by name or message"
-              placeholderTextColor={Brand.placeholder}
-              autoFocus
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-            />
-            {term ? (
-              <TouchableOpacity onPress={() => setTerm('')} hitSlop={10} accessibilityLabel="Clear search">
-                <Ionicons name="close-circle" size={18} color={Brand.placeholder} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+      {/* Search is always on screen. */}
+      <View style={styles.searchWrap}>
+        <View style={styles.searchBox}>
+          <Ionicons name="search" size={19} color={Brand.textSubtle} />
+          <TextInput
+            style={styles.searchInput}
+            value={term}
+            onChangeText={setTerm}
+            placeholder="Search chats by name or message"
+            placeholderTextColor={Brand.placeholder}
+            selectionColor={Brand.primary}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            onSubmitEditing={Keyboard.dismiss}
+          />
+          {term ? (
+            <TouchableOpacity onPress={() => setTerm('')} hitSlop={10} accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={18} color={Brand.placeholder} />
+            </TouchableOpacity>
+          ) : null}
         </View>
-      ) : null}
+      </View>
 
       {loading ? (
         <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>
@@ -178,8 +181,7 @@ export default function MessagesScreen() {
           keyboardShouldPersistTaps="handled"
           keyExtractor={(c) => c.id}
           renderItem={renderItem}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          contentContainerStyle={shown.length === 0 ? { flexGrow: 1 } : { paddingBottom: 20 }}
+          contentContainerStyle={shown.length === 0 ? { flexGrow: 1 } : styles.listContent}
           ListFooterComponent={query ? (
             <TouchableOpacity style={styles.everyoneRow} onPress={searchEveryone} activeOpacity={0.7}>
               <View style={styles.everyoneIcon}><Ionicons name="people-outline" size={20} color={Brand.primary} /></View>
@@ -216,39 +218,53 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.surface },
-  header: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: Brand.border,
+  container: { flex: 1, backgroundColor: '#F3EEFC' },
+
+  // Header
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 },
+  headerName: { fontSize: 15, color: '#6B6785', fontWeight: '600' },
+  headerTitle: { fontSize: 28, fontWeight: '800', color: '#1F1A3D', letterSpacing: -0.6, marginTop: -2 },
+  newBtn: {
+    width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF',
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 3,
   },
-  headerName: { fontSize: 18, fontWeight: '800', color: Brand.text, letterSpacing: -0.3 },
-  headerSub: { fontSize: 12.5, color: Brand.textSubtle, fontWeight: '600' },
-  newBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  searchWrap: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Brand.border },
+  searchWrap: { paddingHorizontal: 16, paddingTop: 16 },
   searchBox: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.canvas,
-    borderRadius: Radius.pill, paddingHorizontal: 14, height: 42, borderWidth: 1, borderColor: Brand.border,
+    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF',
+    borderRadius: 18, paddingHorizontal: 16, height: 50, borderWidth: 1, borderColor: '#ECE8F6',
   },
-  searchInput: { flex: 1, fontSize: 14.5, color: Brand.text, paddingVertical: 0 },
-  everyoneRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: 1, borderTopColor: Brand.border },
-  everyoneIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  everyoneText: { flex: 1, fontSize: 14.5, fontWeight: '700', color: Brand.primary },
-  noMatch: { paddingVertical: 28, alignItems: 'center' },
-  noMatchText: { fontSize: 14, color: Brand.textMuted },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
+  searchInput: { flex: 1, fontSize: 15, color: Brand.text, paddingVertical: 0 },
+
+  // Conversations: one white rounded panel, rows split by thin lines.
+  listContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
+  row: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12,
+    backgroundColor: '#FFFFFF', borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#ECE8F6',
+  },
+  rowFirst: { borderTopWidth: 1, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  rowLast: { borderBottomWidth: 1, borderBottomLeftRadius: 22, borderBottomRightRadius: 22 },
+  separator: { position: 'absolute', top: 0, left: 76, right: 14, height: 1, backgroundColor: '#EEEAF6' },
   rowBody: { flex: 1, marginLeft: 12, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  name: { flex: 1, fontSize: 15.5, fontWeight: '600', color: Brand.text, marginRight: 8 },
+  name: { flex: 1, fontSize: 15.5, fontWeight: '600', color: '#1F1A3D', marginRight: 8 },
   nameUnread: { fontWeight: '800' },
   time: { fontSize: 12, color: Brand.textSubtle },
   preview: { flex: 1, fontSize: 13.5, color: Brand.textSubtle, marginTop: 3, marginRight: 8 },
-  previewUnread: { color: Brand.text, fontWeight: '700' },
+  previewUnread: { color: '#1F1A3D', fontWeight: '700' },
   unreadDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Brand.primary },
   role: { fontSize: 11, fontWeight: '700', marginTop: 2 },
-  separator: { height: 1, backgroundColor: Brand.border, marginLeft: 78 },
+
+  everyoneRow: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, marginTop: 12,
+    backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#ECE8F6',
+  },
+  everyoneIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  everyoneText: { flex: 1, fontSize: 14.5, fontWeight: '700', color: Brand.primary },
+  noMatch: { paddingVertical: 28, alignItems: 'center' },
+  noMatchText: { fontSize: 14, color: Brand.textMuted },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginTop: 14 },
+  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: '#1F1A3D', marginTop: 14 },
   emptyText: { fontSize: 14, color: Brand.textMuted, marginTop: 6, textAlign: 'center' },
   emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16, backgroundColor: Brand.primary, paddingHorizontal: 18, paddingVertical: 11, borderRadius: Radius.pill },
   emptyBtnText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 14.5 },

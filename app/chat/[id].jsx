@@ -4,6 +4,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
@@ -11,7 +12,7 @@ import {
   ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, ToastAndroid,
   TouchableOpacity, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ActionMenu from '../../components/ActionMenu';
 import Avatar from '../../components/Avatar';
 import { Brand, Radius } from '../../constants/brand';
@@ -41,6 +42,7 @@ export default function ChatScreen() {
   const params = useLocalSearchParams();
   const conversationId = String(params.id || '');
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const uid = user?.uid;
   const now = useNow(15000);
@@ -250,12 +252,15 @@ export default function ChatScreen() {
   const subtitle = [other.role && other.role !== 'user' ? roleMeta(other.role).label : null, other.orgName || null].filter(Boolean).join(' · ');
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.header}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {/* Pastel canvas (same as Home): lavender → pink → soft blue, peach glow top-right. */}
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <LinearGradient colors={['rgba(255,212,192,0.8)', 'rgba(255,212,192,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.35, y: 0.3 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity onPress={() => router.back()} hitSlop={10} style={styles.back} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={26} color={Brand.text} />
+          <Ionicons name="chevron-back" size={22} color={Brand.primary} />
         </TouchableOpacity>
-        <Avatar name={other.name} id={other.uid} size={38} />
+        <Avatar name={other.name} id={other.uid} size={42} />
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={styles.headerName} numberOfLines={1}>{other.name || 'User'}</Text>
           {subtitle ? <Text style={styles.headerSub} numberOfLines={1}>{subtitle}</Text> : null}
@@ -347,54 +352,65 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
+  container: { flex: 1, backgroundColor: '#F3EEFC' },
+  // Light header on the pastel background
   header: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 10,
-    backgroundColor: Brand.surface, borderBottomWidth: 1, borderBottomColor: Brand.border,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingBottom: 12,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(124,108,230,0.12)',
   },
-  back: { marginRight: 4 },
-  headerName: { fontSize: 16.5, fontWeight: '800', color: Brand.text },
-  headerSub: { fontSize: 12, color: Brand.textSubtle, marginTop: 1 },
+  back: {
+    width: 40, height: 40, borderRadius: 20, marginRight: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF',
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 2,
+  },
+  headerName: { fontSize: 17, fontWeight: '800', color: '#1F1A3D' },
+  headerSub: { fontSize: 12, color: '#6B6785', marginTop: 1 },
   list: { paddingHorizontal: 12, paddingVertical: 10 },
   emptyWrap: { flexGrow: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  emptyName: { fontSize: 18, fontWeight: '800', color: Brand.text, marginTop: 12 },
+  emptyName: { fontSize: 18, fontWeight: '800', color: '#1F1A3D', marginTop: 12 },
   emptySub: { fontSize: 13, color: Brand.textSubtle, marginTop: 2 },
   emptyHint: { fontSize: 13.5, color: Brand.textMuted, marginTop: 12, textAlign: 'center' },
   day: {
-    alignSelf: 'center', fontSize: 11.5, fontWeight: '700', color: Brand.textSubtle, backgroundColor: Brand.surfaceAlt,
-    paddingHorizontal: 10, paddingVertical: 3, borderRadius: Radius.pill, marginVertical: 10, overflow: 'hidden',
+    alignSelf: 'center', fontSize: 11.5, fontWeight: '700', color: '#5B3FD9', backgroundColor: 'rgba(124,108,230,0.12)',
+    paddingHorizontal: 12, paddingVertical: 4, borderRadius: Radius.pill, marginVertical: 10, overflow: 'hidden',
   },
   bubbleRow: { flexDirection: 'row', marginVertical: 2 },
   rowMine: { justifyContent: 'flex-end' },
   rowTheirs: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '80%', paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, borderRadius: 18 },
-  bubbleMine: { backgroundColor: Brand.primary, borderBottomRightRadius: 6 },
-  bubbleTheirs: { backgroundColor: Brand.surface, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: Brand.border },
+  bubble: { maxWidth: '80%', paddingHorizontal: 13, paddingTop: 8, paddingBottom: 6, borderRadius: 20 },
+  bubbleMine: {
+    backgroundColor: '#6A4BEF', borderBottomRightRadius: 6,
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 2,
+  },
+  bubbleTheirs: {
+    backgroundColor: '#FFFFFF', borderBottomLeftRadius: 6, borderWidth: 1, borderColor: '#ECE8F6',
+    shadowColor: '#1E1B4B', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 1,
+  },
   bubbleEditing: { opacity: 0.6 },
   quote: { borderLeftWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 6 },
   quoteMine: { borderLeftColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.16)' },
-  quoteTheirs: { borderLeftColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  quoteTheirs: { borderLeftColor: Brand.primary, backgroundColor: '#EFEBFF' },
   quoteName: { fontSize: 12, fontWeight: '800', color: Brand.primary },
   quoteText: { fontSize: 13, color: Brand.textMuted, marginTop: 1 },
-  msgText: { fontSize: 15, color: Brand.text, lineHeight: 20 },
+  msgText: { fontSize: 15, color: '#1F1A3D', lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', marginTop: 3 },
   meta: { fontSize: 10.5, color: Brand.textSubtle },
   metaMine: { color: 'rgba(255,255,255,0.8)' },
   seen: { alignSelf: 'flex-end', fontSize: 11, fontWeight: '600', color: Brand.textSubtle, marginTop: 2, marginRight: 4 },
   editBar: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8,
-    backgroundColor: Brand.primarySoft, borderTopWidth: 1, borderTopColor: Brand.primaryBorder,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 10, marginBottom: 4,
+    backgroundColor: '#FFFFFF', borderRadius: 16, borderLeftWidth: 3, borderLeftColor: Brand.primary,
   },
   editTitle: { fontSize: 12, fontWeight: '800', color: Brand.primary },
   editText: { fontSize: 13, color: Brand.textMuted },
-  composer: {
-    flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10, paddingVertical: 8,
-    backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border,
-  },
+  // Composer floats on the pastel background.
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 10 },
   input: {
-    flex: 1, minHeight: 42, maxHeight: 120, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
-    borderRadius: 21, backgroundColor: Brand.surfaceAlt, fontSize: 15, color: Brand.text,
+    flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11,
+    borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4DEFA', fontSize: 15, color: Brand.text,
   },
-  send: { width: 42, height: 42, borderRadius: 21, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center' },
+  send: {
+    width: 44, height: 44, borderRadius: 22, backgroundColor: '#6A4BEF', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4,
+  },
 });

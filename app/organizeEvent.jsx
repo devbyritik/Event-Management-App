@@ -13,19 +13,20 @@
 //    request, and submitting creates the event and marks the request accepted.
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { getDownloadURL, ref } from 'firebase/storage';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import FeatureToggle from '../components/FeatureToggle';
 import LocationPicker from '../components/LocationPicker';
 import VenueMap from '../components/VenueMap';
-import { Brand, Radius, Shadow } from '../constants/brand';
+import { Brand, Radius } from '../constants/brand';
 import { CATEGORIES } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
 import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
@@ -43,7 +44,8 @@ const at = (daysFromNow, hour) => {
 };
 
 // Labelled text input with error + optional character counter.
-function Field({ label, error, hint, max, value, style, inputStyle, ...props }) {
+function Field({ label, error, hint, max, value, style, inputStyle, onFocus, onBlur, ...props }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={[{ marginBottom: 14 }, style]}>
       <View style={styles.fieldLabelRow}>
@@ -51,7 +53,9 @@ function Field({ label, error, hint, max, value, style, inputStyle, ...props }) 
         {max ? <Text style={styles.counter}>{(value || '').length}/{max}</Text> : null}
       </View>
       <TextInput
-        style={[styles.input, error && { borderColor: Brand.error, backgroundColor: Brand.surface }, inputStyle]}
+        style={[styles.input, focused && styles.inputFocused, error && { borderColor: Brand.error }, inputStyle]}
+        onFocus={(e) => { setFocused(true); onFocus?.(e); }}
+        onBlur={(e) => { setFocused(false); onBlur?.(e); }}
         placeholderTextColor={Brand.placeholder}
         selectionColor={Brand.primary}
         value={value}
@@ -118,6 +122,21 @@ const TEAM_PRESETS = [
   { label: 'Cricket', min: 11, max: 15 },
   { label: 'Football', min: 11, max: 16 },
 ];
+
+// Section heading: numbered violet badge, title and a short line under it.
+function SectionHead({ n, icon, title, sub }) {
+  return (
+    <View style={styles.sectionHead}>
+      <LinearGradient colors={['#7B5CFA', '#5B3FD9']} style={styles.sectionBadge}>
+        {n ? <Text style={styles.sectionBadgeText}>{n}</Text> : <Ionicons name={icon} size={15} color="#fff" />}
+      </LinearGradient>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {sub ? <Text style={styles.sectionSub}>{sub}</Text> : null}
+      </View>
+    </View>
+  );
+}
 
 // Vertical "what happens next" timeline.
 function ReviewPath({ steps }) {
@@ -228,7 +247,7 @@ const OrganizeEventScreen = () => {
     if (!result.canceled) setImage(result.assets[0].uri);
   };
 
-  const validate = () => {
+  const findErrors = () => {
     const next = {};
     if (title.trim().length < 3) next.title = 'Give your event a title (at least 3 characters)';
     if (description.trim().length < 10) next.description = 'Describe the event (at least 10 characters)';
@@ -246,9 +265,43 @@ const OrganizeEventScreen = () => {
     if (endDate.getTime() <= startDate.getTime()) next.endDate = 'End time must be after the start time';
     if (!isRequestMode && autoApprove && myOrgId && !audience) next.audience = 'Choose who can see this event';
     if (isRequestMode && motivation.trim().length < 20) next.motivation = 'Tell the reviewers why this event matters (at least 20 characters)';
+    return next;
+  };
+
+  const validate = () => {
+    const next = findErrors();
     setErrors(next);
     return Object.keys(next).length === 0;
   };
+
+  // ---------- Wizard ----------
+  // Same form, split into steps. "Next" checks only the current step's fields;
+  // submitting still checks everything (and jumps back to the first step with a problem).
+  const steps = [
+    { key: 'basic', title: 'Basic info', icon: 'document-text-outline', fields: ['title', 'description', 'location'] },
+    { key: 'people', title: 'Participation', icon: 'people-outline', fields: ['teamSize', 'fee', 'maxParticipants'] },
+    { key: 'schedule', title: 'Schedule', icon: 'calendar-outline', fields: ['startDate', 'endDate'] },
+    ...(isRequestMode
+      ? [{ key: 'pitch', title: 'Your pitch', icon: 'bulb-outline', fields: ['motivation'] }]
+      : autoApprove ? [{ key: 'audience', title: 'Audience', icon: 'megaphone-outline', fields: ['audience'] }] : []),
+  ];
+  const [step, setStep] = useState(0);
+  const [howOpen, setHowOpen] = useState(false); // "How it works" pop-up (requests)
+  const scrollRef = useRef(null);
+  const cur = steps[Math.min(step, steps.length - 1)].key;
+  const isLast = step >= steps.length - 1;
+  const goTo = (i) => {
+    setStep(i);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const goNext = () => {
+    const all = findErrors();
+    const mine = Object.fromEntries(steps[step].fields.filter((f) => all[f]).map((f) => [f, all[f]]));
+    setErrors(mine);
+    if (Object.keys(mine).length) return;
+    goTo(step + 1);
+  };
+  const goBack = () => { setErrors({}); goTo(step - 1); };
 
   const eventFields = () => ({
     title: title.trim(),
@@ -360,6 +413,9 @@ const OrganizeEventScreen = () => {
   const handleSubmit = async () => {
     if (!user) return;
     if (!validate()) {
+      const all = findErrors();
+      const bad = steps.findIndex((st) => st.fields.some((f) => all[f]));
+      if (bad >= 0 && bad !== step) goTo(bad);
       appAlert('Check the form', 'Some fields need your attention.');
       return;
     }
@@ -432,28 +488,98 @@ const OrganizeEventScreen = () => {
       { icon: 'shield-checkmark-outline', title: `${myOrgName} Organisation Admin`, desc: `Approves the event — for ${myOrgName} members only, or for everyone` },
       { icon: 'megaphone-outline', title: 'Event goes live', desc: 'It appears in Discover and people can register' },
     ]
-    : null;
+    // Create Event: same pop-up, explaining what happens after you submit (matches the banner).
+    : autoApprove
+      ? [
+        { icon: 'create-outline', title: 'You fill in the event', desc: myOrgId ? 'Details, schedule, audience and featured' : 'Details, schedule and featured' },
+        { icon: 'flash-outline', title: 'Live immediately', desc: myOrgId ? `No approval needed — visible to ${myOrgName} members or everyone, as you chose` : 'No approval needed — platform events are open to everyone' },
+        { icon: 'star-outline', title: 'Featured (optional)', desc: 'Shown on the dashboard carousel until the event ends' },
+        { icon: 'people-outline', title: 'People register', desc: 'Manage it any time from Manage Events' },
+      ]
+      : myOrgId
+        ? [
+          { icon: 'create-outline', title: 'You submit the event', desc: 'Details and schedule' },
+          { icon: 'shield-checkmark-outline', title: `${myOrgName} Organisation Admin`, desc: `Approves it and decides: ${myOrgName} members only, or everyone` },
+          { icon: 'megaphone-outline', title: 'Event goes live', desc: 'It appears in Discover and people can register' },
+        ]
+        : [
+          { icon: 'create-outline', title: 'You submit the event', desc: 'Details and schedule' },
+          { icon: 'shield-checkmark-outline', title: 'System Admin', desc: 'Reviews and approves it' },
+          { icon: 'megaphone-outline', title: 'Event goes live', desc: 'It appears in Discover and people can register' },
+        ];
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* The form draws its own compact top row (back · title · ⓘ), so the empty header bar is hidden. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>{isRequestMode ? 'Request an Event' : sourceRequest ? 'Create Event from Request' : 'Create a New Event'}</Text>
-          <Text style={styles.subtitle}>
-            {isRequestMode ? 'Pitch your event idea. Your Department Head can turn it into a real event.' : 'Fill in the details below to set up your event.'}
-          </Text>
-
-          <View style={styles.progressWrap}>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }, progress === 1 && { backgroundColor: Brand.success }]} />
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
+          {/* ---------- Hero ---------- */}
+          <View style={styles.hero}>
+            <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+              <Ionicons name="arrow-back" size={20} color={INK} />
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                {isRequestMode ? 'Request an Event' : sourceRequest ? 'Create Event from Request' : 'Create a New Event'}
+              </Text>
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {isRequestMode ? 'Pitch your event idea' : 'Set up your event'}
+              </Text>
             </View>
-            <Text style={[styles.progressText, progress === 1 && { color: Brand.success }]}>
-              {progress === 1 ? 'Ready to submit' : `${Math.round(progress * 100)}% complete`}
-            </Text>
+            {reviewSteps && (
+              <TouchableOpacity style={styles.infoBtn} onPress={() => setHowOpen(true)} hitSlop={10} accessibilityLabel="How it works">
+                <Ionicons name="information-circle-outline" size={22} color={Brand.primary} />
+              </TouchableOpacity>
+            )}
           </View>
 
+          {/* Steps */}
+          <View style={styles.progressCard}>
+            <View style={styles.progressTop}>
+              <Text style={styles.progressLabel}>Step {step + 1} of {steps.length} · <Text style={{ color: Brand.primary }}>{steps[step].title}</Text></Text>
+              <View style={[styles.progressPill, progress === 1 && { backgroundColor: Brand.successSoft }]}>
+                {progress === 1 ? <Ionicons name="checkmark-circle" size={13} color={Brand.success} /> : null}
+                <Text style={[styles.progressText, progress === 1 && { color: Brand.success }]}>
+                  {progress === 1 ? 'Ready' : `${Math.round(progress * 100)}%`}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.stepsRow}>
+              {steps.map((st, i) => {
+                const done = i < step;
+                const on = i === step;
+                return (
+                  <View key={st.key} style={styles.stepItem}>
+                    {i > 0 ? <View style={[styles.stepLine, i <= step && styles.stepLineOn]} /> : null}
+                    <TouchableOpacity
+                      disabled={i >= step}
+                      onPress={() => { setErrors({}); goTo(i); }}
+                      accessibilityLabel={`Step ${i + 1}, ${st.title}${done ? ', done' : on ? ', current' : ''}`}
+                      hitSlop={6}
+                    >
+                      {on ? (
+                        <LinearGradient colors={['#7B5CFA', '#5B3FD9']} style={styles.stepDot}>
+                          <Ionicons name={st.icon} size={16} color="#fff" />
+                        </LinearGradient>
+                      ) : (
+                        <View style={[styles.stepDot, done ? styles.stepDotDone : styles.stepDotTodo]}>
+                          <Ionicons name={done ? 'checkmark' : st.icon} size={done ? 17 : 15} color={done ? '#fff' : '#A39DC0'} />
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                    <Text style={[styles.stepName, (on || done) && styles.stepNameOn]} numberOfLines={1}>{st.title}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+
+          {cur === 'basic' && (
+          <>
           <View style={[styles.banner, { backgroundColor: banner.bg }]}>
-            <Ionicons name={banner.icon} size={18} color={banner.color} />
+            <View style={styles.bannerIcon}><Ionicons name={banner.icon} size={17} color={banner.color} /></View>
             <Text style={[styles.bannerText, { color: banner.color }]}>{banner.text}</Text>
           </View>
 
@@ -494,14 +620,8 @@ const OrganizeEventScreen = () => {
             </TouchableOpacity>
           )}
 
-          {reviewSteps && (
-            <>
-              <Text style={styles.sectionLabel}>HOW IT WORKS</Text>
-              <View style={styles.card}><ReviewPath steps={reviewSteps} /></View>
-            </>
-          )}
 
-          <Text style={styles.sectionLabel}>1 · BASIC INFO</Text>
+          <SectionHead n="1" title="Basic info" sub="Name, category, description and venue" />
           <View style={styles.card}>
             <Field label="Event title" placeholder="e.g. CodeStorm 3.0" value={title} max={60} error={errors.title}
               onChangeText={(t) => { setTitle(t); clear('title'); }} />
@@ -543,7 +663,12 @@ const OrganizeEventScreen = () => {
             )}
           </View>
 
-          <Text style={styles.sectionLabel}>2 · PARTICIPATION</Text>
+          </>
+          )}
+
+          {cur === 'people' && (
+          <>
+          <SectionHead n="2" title="Participation" sub="Who takes part, entry fee and limit" />
           <View style={styles.card}>
             <Text style={styles.label}>Event type</Text>
             <ChipSelect
@@ -595,7 +720,12 @@ const OrganizeEventScreen = () => {
               onChangeText={(t) => { setMaxParticipants(t.replace(/[^0-9]/g, '')); clear('maxParticipants'); }} />
           </View>
 
-          <Text style={styles.sectionLabel}>3 · SCHEDULE</Text>
+          </>
+          )}
+
+          {cur === 'schedule' && (
+          <>
+          <SectionHead n="3" title="Schedule" sub="When it starts and ends" />
           <View style={styles.card}>
             <DateTimeField
               label="Starts"
@@ -620,16 +750,19 @@ const OrganizeEventScreen = () => {
               onChange={(d) => { setEndDate(d); clear('endDate'); }}
             />
             <View style={styles.durationRow}>
-              <Ionicons name="hourglass-outline" size={14} color={Brand.textSubtle} />
+              <Ionicons name="hourglass-outline" size={14} color={Brand.primary} />
               <Text style={styles.durationText}>
                 Duration: {Math.max(0, Math.round((endDate - startDate) / 36e5 * 10) / 10)} hours
               </Text>
             </View>
           </View>
 
-          {!isRequestMode && autoApprove && (
+          </>
+          )}
+
+          {cur === 'audience' && (
             <>
-              <Text style={styles.sectionLabel}>4 · AUDIENCE & PROMOTION</Text>
+              <SectionHead n="4" title="Audience & promotion" sub="Who can see it and whether to feature it" />
               <View style={styles.card}>
                 {myOrgId ? (
                   <>
@@ -666,9 +799,9 @@ const OrganizeEventScreen = () => {
             </>
           )}
 
-          {isRequestMode && (
+          {cur === 'pitch' && (
             <>
-              <Text style={styles.sectionLabel}>4 · YOUR PITCH</Text>
+              <SectionHead n="4" title="Your pitch" sub="Convince your Head why it should happen" />
               <View style={styles.card}>
                 <Field label="Why should this event happen?" placeholder="Who is it for, what will people gain, have you run something similar before…" value={motivation} max={600}
                   multiline inputStyle={styles.multilineSm} error={errors.motivation}
@@ -679,18 +812,65 @@ const OrganizeEventScreen = () => {
             </>
           )}
 
-          <TouchableOpacity style={[styles.saveButton, submitting && { opacity: 0.7 }]} onPress={handleSubmit} disabled={submitting} activeOpacity={0.85}>
-            {submitting ? (
-              <ActivityIndicator color={Brand.onPrimary} />
-            ) : (
-              <>
-                <Ionicons name={isRequestMode ? 'paper-plane' : 'checkmark-circle'} size={20} color={Brand.onPrimary} />
-                <Text style={styles.saveButtonText}>{isRequestMode ? 'Send Request' : autoApprove ? 'Publish Event' : 'Submit for Approval'}</Text>
-              </>
-            )}
-          </TouchableOpacity>
         </ScrollView>
+
+        {/* ---------- Wizard buttons ---------- */}
+        <View style={styles.footer}>
+          {step > 0 ? (
+            <TouchableOpacity style={styles.backBtn} onPress={goBack} disabled={submitting} activeOpacity={0.8} accessibilityLabel="Previous step">
+              <Ionicons name="arrow-back" size={18} color={Brand.primary} />
+              <Text style={styles.backBtnText}>Back</Text>
+            </TouchableOpacity>
+          ) : null}
+          {isLast ? (
+            <TouchableOpacity style={[styles.saveButton, { flex: 1 }, submitting && { opacity: 0.7 }]} onPress={handleSubmit} disabled={submitting} activeOpacity={0.85}>
+              <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.saveInner}>
+                {submitting ? (
+                  <ActivityIndicator color={Brand.onPrimary} />
+                ) : (
+                  <>
+                    <Ionicons name={isRequestMode ? 'paper-plane' : 'checkmark-circle'} size={19} color={Brand.onPrimary} />
+                    <Text style={styles.saveButtonText}>{isRequestMode ? 'Send Request' : autoApprove ? 'Publish Event' : 'Submit for Approval'}</Text>
+                  </>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[styles.saveButton, { flex: 1 }]} onPress={goNext} activeOpacity={0.85} accessibilityLabel="Next step">
+              <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.saveInner}>
+                <Text style={[styles.saveButtonText, { marginLeft: 0, marginRight: 8 }]}>Next · {steps[step + 1].title}</Text>
+                <Ionicons name="arrow-forward" size={18} color={Brand.onPrimary} />
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
+        </View>
       </KeyboardAvoidingView>
+
+      {/* "How it works" pop-up, opened from the ⓘ button. */}
+      {reviewSteps && (
+        <Modal visible={howOpen} transparent animationType="fade" onRequestClose={() => setHowOpen(false)}>
+          <Pressable style={styles.howBackdrop} onPress={() => setHowOpen(false)}>
+            <Pressable style={styles.howCard} onPress={() => {}}>
+              <View style={styles.howHeader}>
+                <LinearGradient colors={['#7B5CFA', '#5B3FD9']} style={styles.sectionBadge}>
+                  <Ionicons name="git-network-outline" size={15} color="#fff" />
+                </LinearGradient>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sectionTitle}>How it works</Text>
+                  <Text style={styles.sectionSub}>{isRequestMode ? 'Where your request goes after you send it' : 'What happens after you submit'}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setHowOpen(false)} hitSlop={10} accessibilityLabel="Close">
+                  <Ionicons name="close" size={22} color={MUTED} />
+                </TouchableOpacity>
+              </View>
+              <ReviewPath steps={reviewSteps} />
+              <TouchableOpacity style={styles.howDone} onPress={() => setHowOpen(false)} activeOpacity={0.85}>
+                <Text style={styles.howDoneText}>Got it</Text>
+              </TouchableOpacity>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      )}
       <LocationPicker
         visible={pickerOpen}
         initial={geo}
@@ -705,22 +885,48 @@ const OrganizeEventScreen = () => {
   );
 };
 
+const INK = '#1F1A3D';
+const MUTED = '#6B6785';
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.canvas },
-  scrollContainer: { padding: 20, paddingBottom: 40 },
-  title: { fontSize: 26, fontWeight: '800', color: Brand.text, letterSpacing: -0.4 },
-  subtitle: { fontSize: 14.5, color: Brand.textSubtle, marginTop: 4, marginBottom: 16, lineHeight: 20 },
-  banner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 16 },
-  bannerText: { flex: 1, marginLeft: 8, fontSize: 13.5, fontWeight: '600', lineHeight: 19 },
-  requestInfo: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primarySoft, padding: 12, borderRadius: Radius.md, marginBottom: 16 },
+  scrollContainer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+  banner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 18 },
+  bannerIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.75)', alignItems: 'center', justifyContent: 'center' },
+  bannerText: { flex: 1, marginLeft: 10, fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  requestInfo: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFEBFF', padding: 12, borderRadius: 16, marginBottom: 16 },
   requestInfoText: { marginLeft: 8, color: Brand.primaryDark, fontSize: 13.5, flex: 1 },
-  sectionLabel: { fontSize: 11.5, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1.2, marginBottom: 8, marginLeft: 4 },
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, marginBottom: 20, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  infoBtn: {
+    width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  howBackdrop: { flex: 1, backgroundColor: 'rgba(20,16,48,0.45)', justifyContent: 'center', padding: 24 },
+  howCard: { backgroundColor: '#FFFFFF', borderRadius: 24, padding: 18 },
+  howHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+  howDone: { marginTop: 18, backgroundColor: '#EFEBFF', borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
+  howDoneText: { color: Brand.primary, fontWeight: '800', fontSize: 15 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, marginLeft: 2 },
+  sectionBadge: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  sectionBadgeText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  sectionTitle: { fontSize: 16.5, fontWeight: '800', color: INK, letterSpacing: -0.2 },
+  sectionSub: { fontSize: 12, color: MUTED, marginTop: 1 },
+  card: {
+    backgroundColor: '#FFFFFF', borderRadius: 22, padding: 16, marginBottom: 24, borderWidth: 1, borderColor: '#ECE8F6',
+    shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 14, elevation: 2,
+  },
   fieldLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: { fontSize: 13, fontWeight: '600', color: Brand.text, marginBottom: 8, marginLeft: 2 },
+  label: { fontSize: 13, fontWeight: '700', color: INK, marginBottom: 8, marginLeft: 2 },
   counter: { fontSize: 11.5, color: Brand.placeholder, marginBottom: 8 },
-  input: { backgroundColor: Brand.surfaceAlt, paddingHorizontal: 14, paddingVertical: 12, borderRadius: Radius.md, fontSize: 15.5, color: Brand.text, borderWidth: 1.5, borderColor: Brand.inputBorder },
+  input: { backgroundColor: '#F8F6FE', paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, fontSize: 15, color: INK, borderWidth: 1.5, borderColor: '#E6E1F7' },
+  inputFocused: { borderColor: Brand.primary, backgroundColor: '#FFFFFF' },
   multiline: { minHeight: 110, textAlignVertical: 'top' },
   blocked: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, backgroundColor: Brand.canvas },
   blockedIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
@@ -729,53 +935,75 @@ const styles = StyleSheet.create({
   blockedBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 22, backgroundColor: Brand.primary, paddingHorizontal: 22, paddingVertical: 14, borderRadius: Radius.md },
   blockedBtnText: { color: '#fff', fontWeight: '700', fontSize: 15.5 },
   multilineSm: { minHeight: 84, textAlignVertical: 'top' },
-  progressWrap: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
-  progressTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: Brand.surfaceAlt, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 3, backgroundColor: Brand.primary },
-  progressText: { marginLeft: 10, fontSize: 12, fontWeight: '700', color: Brand.textSubtle, minWidth: 96, textAlign: 'right' },
+  progressCard: { backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: 18, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#ECE8F6' },
+  progressTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  // Step indicator
+  stepsRow: { flexDirection: 'row' },
+  stepItem: { flex: 1, alignItems: 'center' },
+  stepLine: { position: 'absolute', top: 17, right: '50%', left: '-50%', height: 2, marginHorizontal: 20, backgroundColor: '#E6E1F7' },
+  stepLineOn: { backgroundColor: Brand.primary },
+  stepDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  stepDotDone: { backgroundColor: Brand.primary },
+  stepDotTodo: { backgroundColor: '#F3F0FD', borderWidth: 1.5, borderColor: '#E6E1F7' },
+  stepName: { fontSize: 11, fontWeight: '600', color: '#A39DC0', marginTop: 6 },
+  stepNameOn: { color: INK, fontWeight: '800' },
+  // Fixed Back / Next bar
+  footer: {
+    flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12,
+    backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: '#ECE8F6',
+  },
+  backBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, borderRadius: 18,
+    backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#D6CCFA',
+  },
+  backBtnText: { fontSize: 15.5, fontWeight: '800', color: Brand.primary },
+  progressLabel: { fontSize: 13.5, fontWeight: '800', color: INK },
+  progressPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFEBFF', paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radius.pill },
+  progressText: { fontSize: 11.5, fontWeight: '800', color: Brand.primary },
   pathRow: { flexDirection: 'row' },
-  pathDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  pathLine: { width: 2, flex: 1, backgroundColor: Brand.primaryBorder, marginRight: 12, marginVertical: 2 },
-  pathTitle: { fontSize: 14, fontWeight: '700', color: Brand.text, marginTop: 4 },
+  pathDot: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  pathLine: { width: 2, flex: 1, backgroundColor: '#DCD4FB', marginRight: 12, marginVertical: 3 },
+  pathTitle: { fontSize: 14, fontWeight: '700', color: INK, marginTop: 5 },
   pathDesc: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2, lineHeight: 17 },
-  pitchBox: { backgroundColor: Brand.accentSoft, borderRadius: Radius.md, padding: 12, marginBottom: 12 },
+  pitchBox: { backgroundColor: Brand.accentSoft, borderRadius: 16, padding: 12, marginBottom: 12 },
   pitchTitle: { fontSize: 12, fontWeight: '800', color: Brand.accentText, letterSpacing: 0.4, marginBottom: 4 },
   pitchText: { fontSize: 13.5, color: Brand.text, lineHeight: 19 },
   error: { color: Brand.error, fontSize: 12.5, marginTop: 6, marginLeft: 2 },
   hint: { color: Brand.textSubtle, fontSize: 12, marginTop: 6, marginLeft: 2 },
-  imagePicker: { height: 190, width: '100%', backgroundColor: Brand.primarySoft, justifyContent: 'center', alignItems: 'center', borderRadius: Radius.xl, marginBottom: 22, overflow: 'hidden', borderWidth: 1.5, borderColor: Brand.primaryBorder, borderStyle: 'dashed' },
+  imagePicker: { height: 190, width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', justifyContent: 'center', alignItems: 'center', borderRadius: 24, marginBottom: 24, overflow: 'hidden', borderWidth: 1.5, borderColor: '#CFC4F8', borderStyle: 'dashed' },
   imagePreview: { height: '100%', width: '100%' },
   changePoster: { position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(15,23,42,0.7)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.pill },
   changePosterText: { color: '#fff', fontWeight: '700', fontSize: 12.5, marginLeft: 4 },
   imagePlaceholder: { alignItems: 'center' },
-  cameraCircle: { width: 54, height: 54, borderRadius: 27, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', ...Shadow.sm },
+  cameraCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center' },
   placeholderText: { marginTop: 10, color: Brand.primary, fontWeight: '700', fontSize: 15 },
   placeholderHint: { marginTop: 2, color: Brand.textSubtle, fontSize: 12.5 },
-  mapBtn: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft },
-  mapBtnIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  mapBtn: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#CFC4F8', backgroundColor: '#F8F6FE' },
+  mapBtnIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   mapBtnTitle: { fontSize: 14.5, fontWeight: '700', color: Brand.primary },
   mapBtnHint: { fontSize: 12, color: Brand.textSubtle, marginTop: 2, lineHeight: 16 },
   geoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 10 },
   geoText: { flex: 1, fontSize: 13, color: Brand.textMuted, lineHeight: 18 },
   geoActions: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  geoBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt },
+  geoBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.pill, backgroundColor: '#F3F0FD' },
   geoBtnText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
   teamSizeBox: { marginBottom: 16, marginTop: -4 },
   stepperRow: { flexDirection: 'row', gap: 10 },
-  stepper: { flex: 1, backgroundColor: Brand.surfaceAlt, borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: Brand.inputBorder },
+  stepper: { flex: 1, backgroundColor: '#F8F6FE', borderRadius: 16, padding: 10, borderWidth: 1.5, borderColor: '#E6E1F7' },
   stepLabel: { fontSize: 11.5, fontWeight: '700', color: Brand.textSubtle, letterSpacing: 0.4, textTransform: 'uppercase', textAlign: 'center' },
   stepRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
-  stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Brand.primaryBorder },
+  stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#D6CCFA' },
   stepValue: { fontSize: 22, fontWeight: '800', color: Brand.text, minWidth: 44, textAlign: 'center', paddingVertical: 2 },
   presetRow: { gap: 8, paddingBottom: 10 },
-  preset: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt, borderWidth: 1, borderColor: Brand.border },
+  preset: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: '#F3F0FD', borderWidth: 1, borderColor: '#E6E1F7' },
   presetOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },
   presetText: { fontSize: 12.5, fontWeight: '700', color: Brand.textMuted },
   presetTextOn: { color: '#fff' },
-  durationRow: { flexDirection: 'row', alignItems: 'center', marginTop: -2 },
-  durationText: { marginLeft: 6, fontSize: 12.5, color: Brand.textSubtle, fontWeight: '600' },
-  saveButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, paddingVertical: 16, borderRadius: Radius.md, alignItems: 'center', shadowColor: Brand.primary, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 5 },
-  saveButtonText: { color: Brand.onPrimary, fontSize: 17, fontWeight: '700', marginLeft: 8 },
+  durationRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: -2, backgroundColor: '#EFEBFF', paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill },
+  durationText: { marginLeft: 6, fontSize: 12.5, color: Brand.primary, fontWeight: '700' },
+  saveButton: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.32, shadowRadius: 14, elevation: 6 },
+  saveInner: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: 16, borderRadius: 18 },
+  saveButtonText: { color: Brand.onPrimary, fontSize: 16.5, fontWeight: '800', marginLeft: 8, letterSpacing: 0.2 },
 });
 
 export default OrganizeEventScreen;
