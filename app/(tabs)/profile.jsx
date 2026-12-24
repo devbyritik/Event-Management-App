@@ -210,7 +210,7 @@ const ProfileScreen = () => {
 
         <Text style={styles.menuHeading}>Account</Text>
         <View style={styles.menuContainer}>
-          <MenuItem icon="settings-outline" label="Account Settings" onPress={() => router.push('/accountSettings')} />
+          <MenuItem icon="person-circle-outline" label="Personal Information" onPress={() => router.push('/accountSettings')} />
           <MenuItem icon="key-outline" label="Change Password" onPress={() => router.push('/changePassword')} />
           <MenuItem icon="help-circle-outline" label="Help & Support" onPress={handleHelpPress} last />
         </View>

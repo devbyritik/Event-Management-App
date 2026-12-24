@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { collection, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Brand, Radius, Shadow } from '../constants/brand';
+import { Brand } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { auth, db } from '../firebaseConfig';
 import { normalizeIndianMobile } from '../utils/phone';
@@ -26,6 +27,31 @@ const authErrorMessage = (code) => {
             return null;
     }
 };
+
+const INK = '#1F1A3D';
+const MUTED = '#5B5678';
+const LINE = '#E9E5F5';
+
+// Text field with a leading icon; the border turns violet while typing.
+function IconField({ icon, label, ...props }) {
+    const [focused, setFocused] = useState(false);
+    return (
+        <View style={styles.fieldWrap}>
+            <Text style={styles.label}>{label}</Text>
+            <View style={[styles.inputRow, focused && styles.inputRowFocused]}>
+                <Ionicons name={icon} size={18} color={focused ? Brand.primary : '#8A86A0'} />
+                <TextInput
+                    style={styles.input}
+                    placeholderTextColor={Brand.placeholder}
+                    selectionColor={Brand.primary}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
+                    {...props}
+                />
+            </View>
+        </View>
+    );
+}
 
 const UpdatePhoneNumberScreen = () => {
     const { user, refreshUserData } = useAuth();
@@ -91,150 +117,108 @@ const UpdatePhoneNumberScreen = () => {
     };
 
     return (
-        <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-            <Text style={styles.title}>Update Phone Number</Text>
-            <Text style={styles.subtitle}>Link a new mobile number to your account.</Text>
+        <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+            {/* No header bar: compact top row instead. */}
+            <Stack.Screen options={{ headerShown: false }} />
+            <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
 
-            <View style={styles.card}>
-                <Text style={styles.label}>Current Number</Text>
-                <View style={styles.currentRow}>
-                    <View style={styles.phoneIcon}>
-                        <Ionicons name="call-outline" size={18} color={Brand.primary} />
+            <View style={styles.topRow}>
+                <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+                    <Ionicons name="arrow-back" size={20} color={INK} />
+                </TouchableOpacity>
+                <View style={{ flex: 1 }}>
+                    <Text style={styles.title} numberOfLines={1}>Phone Number</Text>
+                    <Text style={styles.subtitle} numberOfLines={1}>Link a new mobile number to your account</Text>
+                </View>
+            </View>
+
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                    {/* Current number */}
+                    <View style={[styles.card, styles.currentRow]}>
+                        <View style={styles.phoneIcon}>
+                            <Ionicons name="call" size={17} color={Brand.primary} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.currentLabel}>Current number</Text>
+                            <Text style={styles.phoneNumber}>{user?.phoneNumber || 'Not set'}</Text>
+                        </View>
                     </View>
-                    <Text style={styles.phoneNumber}>{user?.phoneNumber || 'Not set'}</Text>
+
+                    {/* New number + password */}
+                    <View style={[styles.card, { marginTop: 12 }]}>
+                        <IconField
+                            icon="phone-portrait-outline"
+                            label="New phone number"
+                            placeholder="98765 43210"
+                            keyboardType="phone-pad"
+                            maxLength={16}
+                            value={newPhoneNumber}
+                            onChangeText={setNewPhoneNumber}
+                        />
+                        <IconField
+                            icon="lock-closed-outline"
+                            label="Account password"
+                            placeholder="Enter your password to confirm"
+                            secureTextEntry
+                            autoCapitalize="none"
+                            value={password}
+                            onChangeText={setPassword}
+                        />
+                        <View style={styles.infoRow}>
+                            <Ionicons name="shield-checkmark-outline" size={15} color={Brand.primary} />
+                            <Text style={styles.info}>Your password confirms it&apos;s really you.</Text>
+                        </View>
+                    </View>
+                </ScrollView>
+
+                {/* Fixed button */}
+                <View style={styles.footer}>
+                    <TouchableOpacity style={[styles.actionButton, loading && { opacity: 0.7 }]} onPress={handleUpdate} disabled={loading} activeOpacity={0.85}>
+                        <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.actionInner}>
+                            {loading ? <ActivityIndicator color={Brand.onPrimary} /> : (
+                                <>
+                                    <Ionicons name="checkmark-circle" size={19} color="#fff" />
+                                    <Text style={styles.actionButtonText}>Update Number</Text>
+                                </>
+                            )}
+                        </LinearGradient>
+                    </TouchableOpacity>
                 </View>
-            </View>
-
-            <View style={styles.card}>
-                <Text style={styles.label}>New Phone Number</Text>
-                <TextInput
-                    style={styles.input}
-                    placeholder="98765 43210"
-                    placeholderTextColor={Brand.placeholder}
-                    selectionColor={Brand.primary}
-                    keyboardType="phone-pad"
-                    maxLength={16}
-                    value={newPhoneNumber}
-                    onChangeText={setNewPhoneNumber}
-                />
-
-                <Text style={styles.label}>Account Password</Text>
-                <TextInput
-                    style={[styles.input, { marginBottom: 12 }]}
-                    placeholder="Enter your password to confirm"
-                    placeholderTextColor={Brand.placeholder}
-                    selectionColor={Brand.primary}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    value={password}
-                    onChangeText={setPassword}
-                />
-                <View style={styles.infoRow}>
-                    <Ionicons name="shield-checkmark-outline" size={16} color={Brand.info} />
-                    <Text style={styles.info}>For your security, we need your password to confirm it&apos;s really you.</Text>
-                </View>
-            </View>
-
-            <TouchableOpacity style={styles.actionButton} onPress={handleUpdate} disabled={loading} activeOpacity={0.85}>
-                {loading ? <ActivityIndicator color={Brand.onPrimary} /> : <Text style={styles.actionButtonText}>Update Number</Text>}
-            </TouchableOpacity>
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 };
 
 const styles = StyleSheet.create({
-    container: { 
-        flex: 1, 
-        backgroundColor: Brand.canvas,
-        padding: 20 
+    container: { flex: 1, backgroundColor: '#F1ECFB' },
+    topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6 },
+    backRound: {
+        width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
     },
-    title: { 
-        fontSize: 26, 
-        fontWeight: '800', 
-        color: Brand.text, 
-        letterSpacing: -0.4,
+    title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+    subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+    scroll: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+    card: { backgroundColor: '#FFFFFF', borderRadius: 22, padding: 14, borderWidth: 1, borderColor: LINE },
+    currentRow: { flexDirection: 'row', alignItems: 'center' },
+    phoneIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+    currentLabel: { fontSize: 12, color: MUTED },
+    phoneNumber: { fontSize: 16.5, fontWeight: '700', color: INK, marginTop: 1 },
+    fieldWrap: { marginBottom: 12 },
+    label: { fontSize: 12.5, fontWeight: '700', color: MUTED, marginBottom: 6, marginLeft: 2 },
+    inputRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 10, height: 48, paddingHorizontal: 14,
+        borderRadius: 14, backgroundColor: '#F8F6FE', borderWidth: 1.5, borderColor: '#E6E1F7',
     },
-    subtitle: {
-        fontSize: 14.5,
-        color: Brand.textSubtle,
-        marginTop: 4,
-        marginBottom: 22,
-    },
-    card: {
-        backgroundColor: Brand.surface,
-        borderRadius: Radius.lg,
-        padding: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: Brand.border,
-        ...Shadow.sm,
-    },
-    label: { 
-        fontSize: 13, 
-        fontWeight: '600',
-        color: Brand.text, 
-        marginBottom: 8 
-    },
-    currentRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    phoneIcon: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: Brand.primarySoft,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    infoRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        backgroundColor: Brand.infoSoft,
-        padding: 12,
-        borderRadius: Radius.md,
-    },
-    info: { 
-        flex: 1,
-        fontSize: 13, 
-        color: Brand.textMuted, 
-        marginLeft: 8,
-        lineHeight: 19 
-    },
-    phoneNumber: { 
-        fontSize: 17, 
-        fontWeight: '600',
-        color: Brand.text,
-    },
-    input: { 
-        backgroundColor: Brand.surfaceAlt, 
-        paddingHorizontal: 14,
-        paddingVertical: 13,
-        borderRadius: Radius.md, 
-        fontSize: 15.5, 
-        color: Brand.text,
-        borderWidth: 1.5, 
-        borderColor: Brand.inputBorder, 
-        marginBottom: 16 
-    },
-    actionButton: { 
-        backgroundColor: Brand.primary, 
-        paddingVertical: 16, 
-        borderRadius: Radius.md, 
-        alignItems: 'center',
-        marginTop: 4,
-        shadowColor: Brand.primary,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
-        elevation: 5,
-    },
-    actionButtonText: { 
-        color: Brand.onPrimary, 
-        fontSize: 17, 
-        fontWeight: '700' 
-    },
+    inputRowFocused: { borderColor: Brand.primary, backgroundColor: '#FFFFFF' },
+    input: { flex: 1, fontSize: 15, color: INK, paddingVertical: 0 },
+    infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(124,108,230,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14 },
+    info: { flex: 1, fontSize: 12.5, color: MUTED, lineHeight: 17 },
+    footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
+    actionButton: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 14, elevation: 6 },
+    actionInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 18 },
+    actionButtonText: { color: Brand.onPrimary, fontSize: 16.5, fontWeight: '800' },
 });
 
 export default UpdatePhoneNumberScreen;

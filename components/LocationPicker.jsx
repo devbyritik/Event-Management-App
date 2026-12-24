@@ -449,7 +449,7 @@ export default function LocationPicker({ visible, initial, onClose, onPick }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Brand.surface },
+  screen: { flex: 1, backgroundColor: Brand.canvas },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: Brand.border },
   iconBtn: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21 },
   headerTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginLeft: 4 },

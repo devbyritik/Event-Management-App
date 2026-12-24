@@ -337,7 +337,7 @@ export default function IdCardsScreen() {
       {missingPhotos > 0 && (
         <View style={styles.notice}>
           <Ionicons name="camera-outline" size={16} color={Brand.warning} />
-          <Text style={styles.noticeText}>{missingPhotos} {missingPhotos === 1 ? 'person has' : 'people have'} no profile picture — their card shows initials. They can add one in Account Settings.</Text>
+          <Text style={styles.noticeText}>{missingPhotos} {missingPhotos === 1 ? 'person has' : 'people have'} no profile picture — their card shows initials. They can add one in Personal Information.</Text>
         </View>
       )}
 

@@ -323,7 +323,7 @@ const OrganizeEventScreen = () => {
     if (myOrgId && !user.department) {
       appAlert(
         'Department needed',
-        'Requests are sent to your Department Head. Please set your department in Account Settings first.',
+        'Requests are sent to your Department Head. Please set your department in Personal Information first.',
         [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => router.push('/accountSettings') }]
       );
       return;
@@ -463,7 +463,7 @@ const OrganizeEventScreen = () => {
   }
 
   const banner = isRequestMode
-    ? { icon: 'paper-plane-outline', color: Brand.info, bg: Brand.infoSoft, text: user?.department ? `Your request will be sent to the Head of ${user.department} at ${myOrgName}.` : 'Set your department in Account Settings so your request reaches the right Head.' }
+    ? { icon: 'paper-plane-outline', color: Brand.info, bg: Brand.infoSoft, text: user?.department ? `Your request will be sent to the Head of ${user.department} at ${myOrgName}.` : 'Set your department in Personal Information so your request reaches the right Head.' }
     : autoApprove
       ? { icon: 'flash-outline', color: Brand.success, bg: Brand.successSoft, text: myOrgId ? `As the Organisation Admin, your event goes live immediately — choose its audience and whether to feature it below.` : 'As a System Admin, your platform event goes live immediately for everyone — you can feature it below.' }
       : myOrgId

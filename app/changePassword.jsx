@@ -2,13 +2,14 @@
 // Firebase requires a recent sign-in before a password change, so we
 // re-authenticate with the current password first.
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthInput from '../components/auth/AuthInput';
-import { Brand, Radius, Shadow } from '../constants/brand';
+import { Brand } from '../constants/brand';
 import { auth } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
 
@@ -98,15 +99,27 @@ export default function ChangePasswordScreen() {
   const level = LEVELS[s];
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.icon}><Ionicons name="key" size={28} color={Brand.primary} /></View>
-          <Text style={styles.title}>Change Password</Text>
-          <Text style={styles.subtitle}>Confirm your current password, then choose a new one.</Text>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* No header bar: compact top row instead. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
 
+      <View style={styles.topRow}>
+        <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={20} color={INK} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title} numberOfLines={1}>Change Password</Text>
+          <Text style={styles.subtitle} numberOfLines={1}>Confirm the current one, then pick a new one</Text>
+        </View>
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.card}>
             <AuthInput
+              dense
+              icon="lock-closed-outline"
               label="Current password"
               placeholder="Enter your current password"
               secure
@@ -120,8 +133,11 @@ export default function ChangePasswordScreen() {
               submitBehavior="submit"
               onSubmitEditing={() => newRef.current?.focus()}
             />
+            <View style={styles.divider} />
             <AuthInput
               ref={newRef}
+              dense
+              icon="key-outline"
               label="New password"
               placeholder="At least 6 characters"
               secure
@@ -134,7 +150,7 @@ export default function ChangePasswordScreen() {
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => confirmRef.current?.focus()}
-              style={{ marginBottom: next && !errors.next ? 10 : 16 }}
+              style={{ marginBottom: next && !errors.next ? 8 : 12 }}
             />
             {next && !errors.next ? (
               <View style={styles.meterRow}>
@@ -148,6 +164,8 @@ export default function ChangePasswordScreen() {
             ) : null}
             <AuthInput
               ref={confirmRef}
+              dense
+              icon="checkmark-done-outline"
               label="Confirm new password"
               placeholder="Re-enter the new password"
               secure
@@ -159,42 +177,58 @@ export default function ChangePasswordScreen() {
               error={errors.confirm}
               returnKeyType="go"
               onSubmitEditing={handleSave}
-              style={{ marginBottom: 4 }}
+              style={{ marginBottom: 0 }}
             />
           </View>
 
           <View style={styles.tips}>
-            <Ionicons name="bulb-outline" size={16} color={Brand.info} />
-            <Text style={styles.tipsText}>Tip: use 8+ characters with upper & lower case letters, a number and a symbol.</Text>
+            <Ionicons name="bulb-outline" size={15} color={Brand.primary} />
+            <Text style={styles.tipsText}>Use 8+ characters with upper & lower case, a number and a symbol.</Text>
           </View>
-
-          <TouchableOpacity style={[styles.saveBtn, saving && { opacity: 0.7 }]} onPress={handleSave} disabled={saving} activeOpacity={0.85}>
-            {saving ? <ActivityIndicator color="#fff" /> : (
-              <>
-                <Ionicons name="checkmark-circle" size={20} color="#fff" />
-                <Text style={styles.saveText}>Update Password</Text>
-              </>
-            )}
-          </TouchableOpacity>
         </ScrollView>
+
+        {/* Fixed button */}
+        <View style={styles.footer}>
+          <TouchableOpacity style={[styles.saveBtn, saving && { opacity: 0.7 }]} onPress={handleSave} disabled={saving} activeOpacity={0.85}>
+            <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.saveInner}>
+              {saving ? <ActivityIndicator color="#fff" /> : (
+                <>
+                  <Ionicons name="checkmark-circle" size={19} color="#fff" />
+                  <Text style={styles.saveText}>Update Password</Text>
+                </>
+              )}
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
+const INK = '#1F1A3D';
+const MUTED = '#5B5678';
+const LINE = '#E9E5F5';
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  scroll: { padding: 20, paddingBottom: 40 },
-  icon: { alignSelf: 'center', width: 64, height: 64, borderRadius: 32, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  title: { fontSize: 24, fontWeight: '800', color: Brand.text, textAlign: 'center', marginTop: 12, letterSpacing: -0.3 },
-  subtitle: { fontSize: 14, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 20 },
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginLeft: 2 },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+  scroll: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 22, padding: 14, borderWidth: 1, borderColor: LINE },
+  divider: { height: 1, backgroundColor: LINE, marginBottom: 12, marginTop: 2 },
+  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, marginLeft: 2 },
   meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
   meterBar: { flex: 1, height: 4, borderRadius: 2 },
   meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
-  tips: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.infoSoft, padding: 12, borderRadius: Radius.md, marginTop: 16, marginBottom: 20 },
-  tipsText: { flex: 1, marginLeft: 8, color: Brand.textMuted, fontSize: 13, lineHeight: 18 },
-  saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primary, paddingVertical: 16, borderRadius: Radius.md, ...Shadow.md, shadowColor: Brand.primary },
-  saveText: { color: '#fff', fontWeight: '700', fontSize: 16.5, marginLeft: 8 },
+  tips: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(124,108,230,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, marginTop: 12 },
+  tipsText: { flex: 1, color: MUTED, fontSize: 12.5, lineHeight: 17 },
+  footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
+  saveBtn: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 14, elevation: 6 },
+  saveInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 18 },
+  saveText: { color: '#fff', fontWeight: '800', fontSize: 16.5 },
 });

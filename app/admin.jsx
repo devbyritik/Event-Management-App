@@ -6,7 +6,8 @@
 //      System Admin       → any role, any organisation.
 //      Organisation Admin → Head or User, only inside their own organisation.
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useRouter } from 'expo-router';
 import { collection, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -14,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import FeatureToggle from '../components/FeatureToggle';
 import RoleBadge from '../components/RoleBadge';
-import { Brand, Radius, Shadow } from '../constants/brand';
+import { Brand, Radius } from '../constants/brand';
 import OrgPicker from '../components/OrgPicker';
 import { VISIBILITY } from '../constants/eventMeta';
 import { formatDateTime } from '../constants/rewards';
@@ -321,24 +322,26 @@ function ManageRoles({ me }) {
     setEditing(u);
   };
 
-  const renderRow = (u) => {
+  const renderRow = (u, i) => {
     const editable = canEdit(u);
     return (
       <View key={u.id} style={styles.userRow}>
+        {i > 0 ? <View style={styles.userLine} /> : null}
         <View style={styles.userAvatar}>
           <Text style={styles.userAvatarText}>{(u.fullName || 'U').charAt(0).toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.userName}>{u.fullName || 'Unnamed'}{u.id === me.uid ? ' (you)' : ''}</Text>
+          <View style={styles.userNameRow}>
+            <Text style={styles.userName} numberOfLines={1}>{u.fullName || 'Unnamed'}{u.id === me.uid ? ' (you)' : ''}</Text>
+            <RoleBadge role={u.role} style={{ marginLeft: 6 }} />
+          </View>
           <Text style={styles.userMeta} numberOfLines={1}>
             {u.instituteId ? `ID ${u.instituteId}` : u.email}{sys ? ` · ${u.orgName || 'External'}` : ''}{u.department ? ` · ${u.department}` : ''}
           </Text>
-          <RoleBadge role={u.role} style={{ marginTop: 6 }} />
         </View>
         {editable ? (
-          <TouchableOpacity style={styles.editBtn} onPress={() => openEditor(u)}>
+          <TouchableOpacity style={styles.editBtn} onPress={() => openEditor(u)} hitSlop={6} accessibilityLabel={`Manage ${u.fullName || 'user'}`}>
             <Ionicons name="create-outline" size={16} color={Brand.primary} />
-            <Text style={styles.editBtnText}>Manage</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -353,7 +356,7 @@ function ManageRoles({ me }) {
           onPress={() => router.push(sys ? '/organizations' : `/organization/${myOrg}`)}
           activeOpacity={0.85}
         >
-          <View style={[styles.createIcon, { backgroundColor: Brand.accent }]}><Ionicons name="business" size={20} color="#fff" /></View>
+          <View style={[styles.createIcon, { backgroundColor: Brand.accent }]}><Ionicons name="business" size={16} color="#fff" /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.createTitle}>{sys ? 'Organisations' : me.orgName || 'My organisation'}</Text>
             <Text style={styles.createSub}>{sys ? 'Create colleges / schools and manage them' : 'Departments and staff of your organisation'}</Text>
@@ -367,7 +370,7 @@ function ManageRoles({ me }) {
       )}
       {creatableRoles(myRole).length > 0 && (
         <TouchableOpacity style={styles.createCard} onPress={() => router.push('/createAccount')} activeOpacity={0.85}>
-          <View style={styles.createIcon}><Ionicons name="person-add" size={20} color="#fff" /></View>
+          <View style={styles.createIcon}><Ionicons name="person-add" size={16} color="#fff" /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.createTitle}>Create an account</Text>
             <Text style={styles.createSub}>
@@ -379,43 +382,52 @@ function ManageRoles({ me }) {
       )}
       <Text style={styles.sectionTitle}>Find a user</Text>
       <View style={styles.searchRow}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Institute ID or email"
-          placeholderTextColor={Brand.placeholder}
-          autoCapitalize="none"
-          value={search}
-          onChangeText={setSearch}
-          onSubmitEditing={handleSearch}
-          returnKeyType="search"
-        />
-        <TouchableOpacity style={styles.searchButton} onPress={handleSearch} disabled={searching}>
-          {searching ? <ActivityIndicator color="#fff" /> : <Ionicons name="search" size={20} color="#fff" />}
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={16} color="#8A86A0" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Institute ID or email"
+            placeholderTextColor={Brand.placeholder}
+            selectionColor={Brand.primary}
+            autoCapitalize="none"
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={handleSearch}
+            returnKeyType="search"
+          />
+        </View>
+        <TouchableOpacity style={styles.searchButton} onPress={handleSearch} disabled={searching} accessibilityLabel="Search user">
+          {searching ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="arrow-forward" size={16} color="#fff" />}
         </TouchableOpacity>
       </View>
       {results !== null && (
-        <View style={styles.card}>
-          {results.length === 0 ? <Text style={styles.userMeta}>No user found with that Institute ID or email.</Text> : results.map(renderRow)}
+        <View style={[styles.listCard, { marginBottom: 12 }]}>
+          {results.length === 0 ? <Text style={[styles.userMeta, { padding: 14 }]}>No user found with that Institute ID or email.</Text> : results.map(renderRow)}
         </View>
       )}
 
-      <Text style={styles.sectionTitle}>{sys ? `Staff (${staff.length})` : `Members of ${me.orgName || 'your organisation'} (${staff.length})`}</Text>
-      <ChipSelect
-        size="sm"
-        style={{ marginBottom: 12 }}
-        value={roleFilter}
-        onChange={setRoleFilter}
-        options={[
+      <Text style={styles.sectionTitle}>{sys ? `Staff · ${staff.length}` : `Members · ${staff.length}`}</Text>
+      {/* Text filters: active one bold violet with a short underline. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        {[
           { value: 'all', label: 'All' },
           { value: 'sysadmin', label: 'System Admins' },
           { value: 'orgadmin', label: 'Org Admins' },
           { value: 'head', label: 'Heads' },
           ...(sys ? [] : [{ value: 'user', label: 'Users' }]),
-        ].filter((o) => sys || o.value !== 'sysadmin')}
-      />
-      <View style={styles.card}>
-        {loadingStaff ? <ActivityIndicator color={Brand.primary} />
-          : filteredStaff.length === 0 ? <Text style={styles.userMeta}>No one with this role yet.</Text>
+        ].filter((o) => sys || o.value !== 'sysadmin').map((o) => {
+          const on = roleFilter === o.value;
+          return (
+            <TouchableOpacity key={o.value} onPress={() => setRoleFilter(o.value)} hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="tab" accessibilityState={{ selected: on }}>
+              <Text style={[styles.filterText, on && styles.filterTextOn]}>{o.label}</Text>
+              <View style={[styles.filterLine, on && styles.filterLineOn]} />
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+      <View style={styles.listCard}>
+        {loadingStaff ? <ActivityIndicator color={Brand.primary} style={{ padding: 14 }} />
+          : filteredStaff.length === 0 ? <Text style={[styles.userMeta, { padding: 14 }]}>No one with this role yet.</Text>
             : filteredStaff.map(renderRow)}
       </View>
 
@@ -516,7 +528,7 @@ export default function AdminPanelScreen() {
   const renderPendingEventCard = ({ item }) => {
     const mine = canApproveEvent(user, item);
     return (
-    <View style={styles.card}>
+    <View style={styles.pendingCard}>
       <View style={styles.pendingPill}>
         <View style={styles.pendingDot} />
         <Text style={styles.pendingText}>PENDING REVIEW</Text>
@@ -544,7 +556,7 @@ export default function AdminPanelScreen() {
           <Text style={styles.cardOrganizer}>Requested by {item.requestedByName}</Text>
         </View>
       ) : null}
-      <Text style={styles.cardDescription} numberOfLines={4}>{item.description}</Text>
+      <Text style={styles.cardDescription} numberOfLines={3}>{item.description}</Text>
       {!mine ? (
         <View style={styles.buttonContainer}>
           <Ionicons name="hourglass-outline" size={16} color={Brand.textSubtle} />
@@ -567,14 +579,34 @@ export default function AdminPanelScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      <View style={styles.tabBarWrap}>
-        <View style={styles.tabBar}>
-          {[['events', `Approvals${actionableCount ? ` (${actionableCount})` : ''}`], ['roles', 'Users & Roles']].map(([key, label]) => (
-            <TouchableOpacity key={key} style={[styles.tab, tab === key && styles.tabActive]} onPress={() => setTab(key)}>
-              <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
-            </TouchableOpacity>
-          ))}
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* No header bar: compact top row + text tabs instead. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+
+      <View style={styles.head}>
+        <View style={styles.topRow}>
+          <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+            <Ionicons name="arrow-back" size={20} color={INK} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} numberOfLines={1}>Admin Panel</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>{sys ? 'Approvals, users and roles' : user?.orgName || 'Your organisation'}</Text>
+          </View>
+        </View>
+        <View style={styles.tabs}>
+          {[['events', 'Approvals', actionableCount], ['roles', 'Users & Roles', 0]].map(([key, label, count]) => {
+            const on = tab === key;
+            return (
+              <TouchableOpacity key={key} style={styles.tab} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={count ? `${label}, ${count}` : label}>
+                <View style={styles.tabLabelRow}>
+                  <Text style={[styles.tabText, on && styles.tabTextOn]}>{label}</Text>
+                  {count > 0 ? <View style={styles.countDot}><Text style={styles.countDotText}>{count > 99 ? '99+' : count}</Text></View> : null}
+                </View>
+                <View style={[styles.tabUnderline, on && styles.tabUnderlineOn]} />
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
 
@@ -616,48 +648,81 @@ export default function AdminPanelScreen() {
   );
 }
 
+const INK = '#1F1A3D';
+const MUTED = '#5B5678';
+const LINE = '#E9E5F5';
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: Brand.canvas },
-  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: Brand.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { fontSize: 15.5, color: Brand.textMuted, marginTop: 16, textAlign: 'center' },
-  listContainer: { padding: 16 },
-  scopeNote: { fontSize: 12.5, color: Brand.textSubtle, marginBottom: 12, lineHeight: 18 },
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  pendingPill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: Brand.warningSoft, paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radius.pill, marginBottom: 10 },
-  pendingDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Brand.warning, marginRight: 6 },
-  pendingText: { fontSize: 10.5, fontWeight: '800', color: Brand.warning, letterSpacing: 0.8 },
-  cardTitle: { fontSize: 18, fontWeight: '800', color: Brand.text, letterSpacing: -0.2 },
-  organizerRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  cardOrganizer: { fontSize: 13.5, color: Brand.textSubtle, marginLeft: 5 },
-  cardDescription: { fontSize: 14, color: Brand.textMuted, marginTop: 10, lineHeight: 20 },
-  buttonContainer: { flexDirection: 'row', marginTop: 16, borderTopWidth: 1, borderTopColor: Brand.border, paddingTop: 14, gap: 10 },
-  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 11, paddingHorizontal: 16, borderRadius: Radius.md },
-  btnText: { fontWeight: '700', fontSize: 14.5, marginLeft: 4 },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(124,108,230,0.08)', alignItems: 'center', justifyContent: 'center' },
+  emptyText: { fontSize: 14.5, color: MUTED, marginTop: 12, textAlign: 'center' },
+  // Top row + text tabs
+  head: { paddingHorizontal: 20, paddingTop: 8, borderBottomWidth: 1, borderBottomColor: LINE },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+  tabs: { flexDirection: 'row', gap: 26, paddingTop: 12 },
+  tab: { paddingTop: 2 },
+  tabLabelRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  tabText: { fontSize: 15, fontWeight: '600', color: '#8A86A0' },
+  tabTextOn: { color: Brand.primary, fontWeight: '800' },
+  tabUnderline: { height: 3, borderRadius: 2, marginTop: 8, marginBottom: -1, backgroundColor: 'transparent' },
+  tabUnderlineOn: { backgroundColor: Brand.primary },
+  countDot: {
+    minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, marginLeft: 3, marginTop: -4,
+    backgroundColor: '#E5383B', alignItems: 'center', justifyContent: 'center',
+  },
+  countDotText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
+  listContainer: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  scopeNote: { fontSize: 12.5, color: MUTED, marginBottom: 10, lineHeight: 17 },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: LINE },
+  listCard: { backgroundColor: '#FFFFFF', borderRadius: 20, paddingVertical: 2, borderWidth: 1, borderColor: LINE },
+  // Pending event card
+  pendingCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: LINE },
+  pendingPill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: Brand.warningSoft, paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill, marginBottom: 8 },
+  pendingDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Brand.warning, marginRight: 5 },
+  pendingText: { fontSize: 10, fontWeight: '800', color: Brand.warning, letterSpacing: 0.8 },
+  cardTitle: { fontSize: 16, fontWeight: '800', color: INK, letterSpacing: -0.2 },
+  organizerRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  cardOrganizer: { fontSize: 12.5, color: MUTED, marginLeft: 5 },
+  cardDescription: { fontSize: 13, color: MUTED, marginTop: 8, lineHeight: 18 },
+  buttonContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 12, borderTopWidth: 1, borderTopColor: LINE, paddingTop: 10, gap: 8 },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12 },
+  btnText: { fontWeight: '700', fontSize: 14, marginLeft: 4 },
   btnPrimary: { backgroundColor: Brand.primary, flex: 1 },
   btnGhost: { backgroundColor: Brand.surfaceAlt, flex: 1 },
   btnGhostDanger: { backgroundColor: Brand.errorBg, borderWidth: 1, borderColor: Brand.errorSoft },
-  tabBarWrap: { backgroundColor: Brand.surface, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Brand.border },
-  tabBar: { flexDirection: 'row', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.md, padding: 4 },
-  tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
-  tabActive: { backgroundColor: Brand.surface, ...Shadow.sm },
-  tabText: { fontSize: 14, color: Brand.textSubtle, fontWeight: '600' },
-  tabTextActive: { color: Brand.primary, fontWeight: '700' },
-  createCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primarySoft, borderWidth: 1, borderColor: Brand.primaryBorder, borderRadius: Radius.lg, padding: 14, marginBottom: 18 },
-  createIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  createTitle: { fontSize: 15.5, fontWeight: '800', color: Brand.text },
-  createSub: { fontSize: 12.5, color: Brand.textMuted, marginTop: 1 },
-  sectionTitle: { fontSize: 13, fontWeight: '800', color: Brand.textSubtle, marginBottom: 10, marginTop: 8, letterSpacing: 0.6, textTransform: 'uppercase' },
-  searchRow: { flexDirection: 'row', marginBottom: 16 },
-  searchInput: { flex: 1, backgroundColor: Brand.surface, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.inputBorder, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Brand.text },
-  searchButton: { backgroundColor: Brand.primary, borderRadius: Radius.md, paddingHorizontal: 16, justifyContent: 'center', marginLeft: 8 },
-  userRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Brand.border },
-  userAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  userAvatarText: { fontSize: 16, fontWeight: '800', color: Brand.primary },
-  userName: { fontSize: 15.5, fontWeight: '700', color: Brand.text },
-  userMeta: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
-  editBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primarySoft, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.pill, marginLeft: 8 },
-  editBtnText: { color: Brand.primary, fontWeight: '700', fontSize: 13, marginLeft: 4 },
+  // Shortcuts
+  createCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(124,108,230,0.08)', borderWidth: 1, borderColor: '#D6CCFA', borderRadius: 16, paddingVertical: 9, paddingHorizontal: 10, marginBottom: 8 },
+  createIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  createTitle: { fontSize: 14.5, fontWeight: '800', color: INK },
+  createSub: { fontSize: 12, color: MUTED, marginTop: 1 },
+  sectionTitle: { fontSize: 15, fontWeight: '800', color: INK, marginBottom: 8, marginTop: 10, marginLeft: 2 },
+  // Search
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  searchBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E6E1F7' },
+  searchInput: { flex: 1, fontSize: 14, color: INK, paddingVertical: 0 },
+  searchButton: { width: 40, height: 40, borderRadius: 12, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center' },
+  // Role text filters
+  filterRow: { gap: 20, paddingHorizontal: 2, paddingBottom: 10 },
+  filterText: { fontSize: 13.5, fontWeight: '600', color: '#8A86A0' },
+  filterTextOn: { color: Brand.primary, fontWeight: '800' },
+  filterLine: { height: 2, borderRadius: 1, marginTop: 5, backgroundColor: 'transparent' },
+  filterLineOn: { backgroundColor: Brand.primary },
+  // User row (compact)
+  userRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, paddingHorizontal: 12 },
+  userLine: { position: 'absolute', top: 0, left: 56, right: 12, height: 1, backgroundColor: LINE },
+  userAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  userAvatarText: { fontSize: 14, fontWeight: '800', color: Brand.primary },
+  userNameRow: { flexDirection: 'row', alignItems: 'center' },
+  userName: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: INK },
+  userMeta: { fontSize: 12, color: MUTED, marginTop: 2 },
+  editBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   backdrop: { flex: 1, backgroundColor: Brand.overlay },
   sheet: { backgroundColor: Brand.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingTop: 10, paddingBottom: 30 },
   sheetHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Brand.borderStrong, marginBottom: 14 },

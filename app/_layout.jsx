@@ -105,7 +105,7 @@ function RootNavigator() {
           <Stack.Screen name="createTeam" options={{ ...modalScreen, title: 'Create a New Team' }} />
           <Stack.Screen name="myTeams" options={{ ...modalScreen, title: 'My Teams' }} />
           <Stack.Screen name="myCertificates" options={{ ...modalScreen, title: 'My Certificates' }} />
-          <Stack.Screen name="accountSettings" options={{ ...modalScreen, title: 'Personal Details' }} />
+          <Stack.Screen name="accountSettings" options={{ ...modalScreen, title: 'Personal Information' }} />
           <Stack.Screen name="updatePhoneNumber" options={{ ...modalScreen, title: 'Update Phone Number' }} />
           <Stack.Screen name="registeredEvents" options={{ ...modalScreen, title: 'Registered Events' }} />
           <Stack.Screen name="admin" options={{ ...modalScreen, title: 'Admin Panel' }} />
