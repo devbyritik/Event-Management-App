@@ -3,11 +3,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
-import { visibilityLabel, visibilityOf } from '../../constants/eventMeta';
+import { allowsMultipleActivities, chosenActivities, eventActivities, visibilityLabel, visibilityOf } from '../../constants/eventMeta';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import EventHero from '../../components/EventHero';
 import { useAuth } from '../../context/Authcontext';
@@ -57,6 +57,12 @@ const EventDetailScreen = () => {
   // picker re-opens (with the new team in it) when they come back.
   const reopenTeamPicker = useRef(false);
   const now = useNow();
+  // Activities (subcategories): the participant chooses which ones they register for.
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [activityPick, setActivityPick] = useState([]);
+  const [activityError, setActivityError] = useState('');
+  const chosenRef = useRef([]); // confirmed choice, used by handleRegistration
+  const [myActivities, setMyActivities] = useState([]);
 
   useFocusEffect(useCallback(() => {
     if (reopenTeamPicker.current) {
@@ -94,6 +100,16 @@ const EventDetailScreen = () => {
     }, () => setMyRegId(null));
   }, [id, uid]);
 
+  // The activities of my registration (shown on the event page).
+  useEffect(() => {
+    if (!myRegId) return undefined;
+    let alive = true;
+    getDoc(doc(db, 'registrations', String(myRegId)))
+      .then((r) => { if (alive) setMyActivities(r.exists() ? chosenActivities(r.data()) : []); })
+      .catch(() => { if (alive) setMyActivities([]); });
+    return () => { alive = false; };
+  }, [myRegId]);
+
   // My certificate (every team member gets their own).
   useEffect(() => {
     if (!id || !uid) return;
@@ -112,10 +128,44 @@ const EventDetailScreen = () => {
   const full = isFull(event);
 
   // --- REGISTRATION HANDLERS ---
-  const handleRegisterPress = () => {
-    if (registrationClosed || full) return;
+  const offered = eventActivities(event);
+  const multiActivity = allowsMultipleActivities(event);
+
+  // After the activities are chosen: pick a team (team events) or register.
+  const continueRegister = () => {
     if (event.type === 'Team') setIsTeamModalVisible(true);
     else handleRegistration(null);
+  };
+
+  const handleRegisterPress = () => {
+    if (registrationClosed || full) return;
+    if (offered.length > 1) {
+      // Keep an earlier choice (e.g. they cancelled the team picker), dropping anything no longer offered.
+      setActivityPick(chosenRef.current.filter((a) => offered.includes(a)));
+      setActivityError('');
+      setActivityOpen(true);
+      return;
+    }
+    chosenRef.current = offered; // one activity (or none): nothing to choose
+    continueRegister();
+  };
+
+  const toggleActivity = (a) => {
+    setActivityError('');
+    if (!multiActivity) { setActivityPick([a]); return; }
+    setActivityPick((cur) => (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]));
+  };
+
+  const confirmActivities = () => {
+    const picked = offered.filter((a) => activityPick.includes(a)); // event's order, only offered ones
+    if (!picked.length) {
+      setActivityError(multiActivity ? 'Choose at least one activity' : 'Choose an activity');
+      return;
+    }
+    chosenRef.current = multiActivity ? picked : picked.slice(0, 1);
+    setActivityOpen(false);
+    // Let the sheet close before the next sheet / dialog opens (iOS can't show two at once).
+    setTimeout(continueRegister, Platform.OS === 'ios' ? 450 : 150);
   };
 
   // One registration per event per person:
@@ -178,6 +228,16 @@ const EventDetailScreen = () => {
       ], { type: 'warning' });
       return;
     }
+    // Activities: only ones this event offers; one unless it allows several.
+    const activities = offered.filter((a) => chosenRef.current.includes(a));
+    const myActivityList = multiActivity ? activities : activities.slice(0, 1);
+    if (offered.length > 1 && !myActivityList.length) {
+      setIsTeamModalVisible(false);
+      setActivityPick([]);
+      setActivityError('');
+      setTimeout(() => setActivityOpen(true), Platform.OS === 'ios' ? 450 : 150);
+      return;
+    }
     setIsRegistering(true);
     setIsTeamModalVisible(false);
     const registrationId = certificateId(event.id, user.uid);
@@ -225,6 +285,7 @@ const EventDetailScreen = () => {
       type: team ? 'Team' : 'Individual',
       memberIds,
       ...(team ? { teamId: team.id, teamName: team.teamName, teamMembers } : {}),
+      ...(myActivityList.length ? { activities: myActivityList } : {}),
     };
     try {
       await saveRegistration({ event, registrationId, registration });
@@ -247,11 +308,13 @@ const EventDetailScreen = () => {
       // retried from the ticket screen
     }
     setIsRegistering(false);
+    setMyActivities(myActivityList);
+    const forWhat = offered.length > 1 && myActivityList.length ? `\n\nActivit${myActivityList.length !== 1 ? 'ies' : 'y'}: ${myActivityList.join(', ')}` : '';
     appAlert(
       'Registered 🎉',
-      team
+      (team
         ? `Team "${team.teamName}" is registered! All ${memberIds.length} members can open the team QR ticket from their own phone.`
-        : 'You have registered for this event! Show your QR ticket at the entrance.',
+        : 'You have registered for this event! Show your QR ticket at the entrance.') + forWhat,
       [{ text: 'Later', style: 'cancel' }, { text: team ? 'View team ticket' : 'View ticket', onPress: () => router.push(`/tickets/${registrationId}`) }],
       { type: 'success' },
     );
@@ -321,6 +384,30 @@ const EventDetailScreen = () => {
           <Text style={styles.detailsTitle}>About this event</Text>
           <Text style={styles.description}>{event.description}</Text>
         </View>
+
+        {offered.length > 0 && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.detailsTitle}>Activities</Text>
+            <Text style={styles.activityNote}>
+              {isRegistered && myActivities.length
+                ? `You registered for ${myActivities.length === 1 ? 'this activity' : 'these activities'}:`
+                : offered.length === 1 ? 'This event has one activity.'
+                  : multiActivity ? 'Choose one or more when you register.' : 'Choose one when you register.'}
+            </Text>
+            <View style={styles.activityWrap}>
+              {offered.map((a) => {
+                const mine = isRegistered && myActivities.includes(a);
+                const dim = isRegistered && myActivities.length > 0 && !mine;
+                return (
+                  <View key={a} style={[styles.activityChip, mine && styles.activityChipMine, dim && { opacity: 0.45 }]}>
+                    {mine ? <Ionicons name="checkmark-circle" size={14} color={Brand.success} /> : null}
+                    <Text style={[styles.activityChipText, mine && { color: Brand.success }]}>{a}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
 
         {hasGeo(event) && (
           <View style={styles.sectionCard}>
@@ -396,6 +483,56 @@ const EventDetailScreen = () => {
           </TouchableOpacity>
         )}
       </View>
+
+      {/* --- ACTIVITY SELECTION SHEET --- */}
+      <Modal animationType="slide" transparent visible={activityOpen} onRequestClose={() => setActivityOpen(false)}>
+        <View style={styles.modalContainer}>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setActivityOpen(false)} accessibilityLabel="Close" />
+          <View style={[styles.modalContent, { paddingBottom: 24 + insets.bottom }]}>
+            <View style={styles.modalHandle} />
+            <Text style={styles.modalTitle}>Choose {multiActivity ? 'activities' : 'an activity'}</Text>
+            <Text style={styles.modalSubtitle}>
+              {multiActivity ? 'Select every activity you want to take part in.' : 'Select the activity you want to take part in.'}
+              {event.type === 'Team' ? ' It applies to your whole team.' : ''}
+            </Text>
+            <FlatList
+              data={offered}
+              keyExtractor={(a) => a}
+              style={{ maxHeight: 340 }}
+              renderItem={({ item }) => {
+                const on = activityPick.includes(item);
+                return (
+                  <TouchableOpacity
+                    style={[styles.activityRow, on && styles.activityRowOn]}
+                    onPress={() => toggleActivity(item)}
+                    activeOpacity={0.8}
+                    accessibilityRole={multiActivity ? 'checkbox' : 'radio'}
+                    accessibilityState={{ checked: on }}
+                  >
+                    <View style={styles.teamIcon}><Ionicons name="layers-outline" size={17} color={Brand.primary} /></View>
+                    <Text style={[styles.teamName, { flex: 1 }]} numberOfLines={2}>{item}</Text>
+                    <Ionicons
+                      name={multiActivity ? (on ? 'checkbox' : 'square-outline') : (on ? 'radio-button-on' : 'radio-button-off')}
+                      size={21}
+                      color={on ? Brand.primary : Brand.placeholder}
+                    />
+                  </TouchableOpacity>
+                );
+              }}
+            />
+            {activityError ? <Text style={styles.activityError}>{activityError}</Text> : null}
+            <TouchableOpacity style={[styles.modalButton, !activityPick.length && { opacity: 0.5 }]} onPress={confirmActivities}>
+              <Ionicons name={event.type === 'Team' ? 'people' : 'ticket-outline'} size={18} color={Brand.onPrimary} />
+              <Text style={styles.modalButtonText}>
+                {event.type === 'Team' ? 'Continue to team' : 'Register'}{activityPick.length > 1 ? ` · ${activityPick.length} activities` : ''}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.modalButton, styles.cancelButton]} onPress={() => setActivityOpen(false)}>
+              <Text style={[styles.modalButtonText, styles.cancelButtonText]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* --- TEAM SELECTION MODAL --- */}
       <Modal animationType="slide" transparent visible={isTeamModalVisible} onRequestClose={() => setIsTeamModalVisible(false)}>
@@ -535,6 +672,14 @@ const styles = StyleSheet.create({
   modalButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700', marginLeft: 4 },
   cancelButton: { backgroundColor: Brand.surfaceAlt },
   cancelButtonText: { color: Brand.textMuted, marginLeft: 0 },
+  activityNote: { fontSize: 13, color: Brand.textSubtle, marginTop: -4, marginBottom: 10 },
+  activityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  activityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: Brand.primarySoft },
+  activityChipMine: { backgroundColor: Brand.successSoft },
+  activityChipText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
+  activityRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.border, marginBottom: 8 },
+  activityRowOn: { borderColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  activityError: { color: Brand.error, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: 4 },
 });
 
 export default EventDetailScreen;

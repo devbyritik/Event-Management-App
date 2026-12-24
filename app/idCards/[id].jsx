@@ -7,14 +7,14 @@
 // System Admins and the event team (Teachers / Volunteers — they can't change the design).
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import Avatar from '../../components/Avatar';
-import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
+import { Brand, HeaderOptions, Radius } from '../../constants/brand';
 import { canApproveEvent, canCreateEvents, isSysAdmin } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
@@ -129,6 +129,7 @@ function CardPreview({ html }) {
 
 export default function IdCardsScreen() {
   const { id } = useLocalSearchParams();
+  const router = useRouter();
   const eventId = String(id || '');
   const { user } = useAuth();
 
@@ -198,9 +199,19 @@ export default function IdCardsScreen() {
   const color = colorOf(colorKey);
   const orientation = designOf(template).orientation;
   const selected = people.find((p) => p.key === selectedKey) || shown[0] || people[0] || null;
+  // Fit the whole card inside the preview box (never cut off): the largest zoom at which the
+  // card (real size 54 × 85.6 mm, or 85.6 × 54 mm) plus its shadow fits the box's measured size.
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const zoom = useMemo(() => {
+    if (!box.w || !box.h) return undefined; // first frame: library default
+    const MM = 96 / 25.4; // CSS px per mm
+    const [cw, ch] = orientation === 'horizontal' ? [85.6 * MM, 54 * MM] : [54 * MM, 85.6 * MM];
+    const PAD = 36; // room for the card's shadow
+    return Math.max(0.5, Math.min((box.w - PAD) / cw, (box.h - PAD) / ch, 1.6));
+  }, [box, orientation]);
   const previewHtml = useMemo(
-    () => (event ? idCardPreviewHtml(templateOf(event), colorKeyOf(event), event, selected || { ...SAMPLE, orgName: event.orgName || '' }, org) : ''),
-    [event, selected, org],
+    () => (event ? idCardPreviewHtml(templateOf(event), colorKeyOf(event), event, selected || { ...SAMPLE, orgName: event.orgName || '' }, org, zoom) : ''),
+    [event, selected, org, zoom],
   );
   const missingPhotos = people.filter((p) => !p.photoURL).length;
 
@@ -259,7 +270,7 @@ export default function IdCardsScreen() {
           <Image source={{ uri: item.photoURL }} style={styles.rowPhoto} />
         ) : (
           <View>
-            <Avatar name={item.name} id={item.uid || item.key} size={40} />
+            <Avatar name={item.name} id={item.uid || item.key} size={36} />
             <View style={styles.noPhotoDot}><Ionicons name="camera-outline" size={9} color="#fff" /></View>
           </View>
         )}
@@ -277,8 +288,11 @@ export default function IdCardsScreen() {
 
   const listHeader = (
     <View>
-      <Text style={styles.eventTitle} numberOfLines={1}>{event.title}</Text>
-      <Text style={styles.sectionLabel}>CARD DESIGN{canChooseDesign ? '' : ' · chosen by the organiser'}</Text>
+      <View style={styles.designHead}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Card design</Text>
+          {canChooseDesign ? null : <Text style={styles.designNote} numberOfLines={1}>Chosen by the organiser</Text>}
+        </View>
       <View style={styles.orientRow}>
         {ORIENTATIONS.map((o) => {
           const on = o.value === orientation;
@@ -289,6 +303,7 @@ export default function IdCardsScreen() {
             </TouchableOpacity>
           );
         })}
+      </View>
       </View>
       <View style={styles.templates}>
         {ID_DESIGNS.filter((d) => d.orientation === orientation).map((t) => {
@@ -307,7 +322,7 @@ export default function IdCardsScreen() {
         })}
       </View>
 
-      <Text style={[styles.sectionLabel, { marginTop: 14 }]}>COLOUR · {color.name.toUpperCase()}</Text>
+      <Text style={[styles.sectionLabel, { marginTop: 12 }]}>Colour · {color.name}</Text>
       <View style={styles.colors}>
         {ID_COLORS.map((c) => {
           const on = c.key === colorKey;
@@ -329,7 +344,14 @@ export default function IdCardsScreen() {
         </View>
       )}
 
-      <View style={[styles.previewBox, orientation === 'horizontal' && { height: 300 }]}>
+      <View
+        style={[styles.previewBox, orientation === 'horizontal' && { height: 260 }]}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          const w = Math.round(width); const h = Math.round(height);
+          setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+        }}
+      >
         <CardPreview html={previewHtml} />
       </View>
       <Text style={styles.previewHint}>{selected ? `Preview · ${selected.name}` : 'Preview · sample card (nobody registered yet)'}</Text>
@@ -349,21 +371,32 @@ export default function IdCardsScreen() {
         ))}
       </View>
       <View style={styles.searchBox}>
-        <Ionicons name="search" size={16} color={Brand.placeholder} />
+        <Ionicons name="search" size={15} color={Brand.placeholder} />
         <TextInput style={styles.searchInput} placeholder="Search name, department or team" placeholderTextColor={Brand.placeholder} value={term} onChangeText={setTerm} autoCorrect={false} />
       </View>
     </View>
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      {header}
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* No header bar: compact top row instead. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={styles.topRow}>
+        <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={20} color={Brand.text} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.topTitle} numberOfLines={1}>ID Cards</Text>
+          <Text style={styles.topSub} numberOfLines={1}>{event.title}</Text>
+        </View>
+      </View>
       <FlatList
         data={shown}
         keyExtractor={(p) => p.key}
         renderItem={renderPerson}
         ListHeaderComponent={listHeader}
-        contentContainerStyle={{ padding: 16, paddingBottom: 110 }}
+        contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 14 }}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={regLoading ? <ActivityIndicator color={Brand.primary} style={{ marginTop: 20 }} /> : (
           <Text style={styles.emptyList}>{people.length ? 'Nobody matches this filter.' : 'No participants, event co-ordinators or teachers yet.'}</Text>
@@ -371,7 +404,7 @@ export default function IdCardsScreen() {
       />
       <View style={styles.bottomBar}>
         <TouchableOpacity style={[styles.allBtn, (!shown.length || !!busy) && { opacity: 0.6 }]} onPress={() => share(shown, 'all', true)} disabled={!shown.length || !!busy} activeOpacity={0.85}>
-          {busy === 'all' ? <ActivityIndicator color="#fff" /> : <Ionicons name="print-outline" size={19} color="#fff" />}
+          {busy === 'all' ? <ActivityIndicator color="#fff" /> : <Ionicons name="print-outline" size={17} color="#fff" />}
           <Text style={styles.allBtnText}>{busy === 'all' ? 'Preparing PDF…' : `Download ${shown.length} ID card${shown.length !== 1 ? 's' : ''} (A4 sheets)`}</Text>
         </TouchableOpacity>
       </View>
@@ -380,17 +413,25 @@ export default function IdCardsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 8 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  topTitle: { fontSize: 21, fontWeight: '800', color: Brand.text, letterSpacing: -0.4 },
+  topSub: { fontSize: 12.5, color: Brand.textMuted, marginTop: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
   emptyText: { fontSize: 15, color: Brand.textMuted, textAlign: 'center' },
-  eventTitle: { fontSize: 20, fontWeight: '800', color: Brand.text, marginBottom: 12 },
-  sectionLabel: { fontSize: 11.5, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1, marginBottom: 8 },
-  templates: { flexDirection: 'row', gap: 10 },
-  orientRow: { flexDirection: 'row', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.pill, padding: 4, marginBottom: 10, borderWidth: 1, borderColor: Brand.border },
-  orient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderRadius: Radius.pill },
+  sectionLabel: { fontSize: 14, fontWeight: '800', color: Brand.text, marginBottom: 6, marginLeft: 2 },
+  templates: { flexDirection: 'row', gap: 8 },
+  designHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  designNote: { fontSize: 11, color: Brand.textSubtle, marginTop: 1, marginLeft: 2 },
+  orientRow: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.7)', borderRadius: Radius.pill, padding: 3, borderWidth: 1, borderColor: Brand.border },
+  orient: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 6, paddingHorizontal: 12, borderRadius: Radius.pill },
   orientOn: { backgroundColor: Brand.primary },
-  orientText: { fontSize: 13.5, fontWeight: '800', color: Brand.textMuted },
-  thumbWrap: { height: 84, borderRadius: Radius.md, backgroundColor: Brand.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  orientText: { fontSize: 13, fontWeight: '800', color: Brand.textMuted },
+  thumbWrap: { height: 78, borderRadius: 12, backgroundColor: Brand.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
   thumbBadge: { position: 'absolute', top: 4, right: 4, backgroundColor: '#fff', borderRadius: 12, width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   thumb: { backgroundColor: '#fff', borderRadius: 5, overflow: 'hidden', alignItems: 'center', shadowColor: '#0F172A', shadowOpacity: 0.18, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   thumbV: { width: 46, height: 72 },
@@ -412,38 +453,39 @@ const styles = StyleSheet.create({
   tPanel: { height: 30, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.93)', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   tTicketPhoto: { width: 13, height: 15, borderRadius: 3, backgroundColor: '#CBD5E1', borderWidth: 1.5, marginLeft: 5 },
   tStub: { width: 22, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: '#fff', borderStyle: 'dashed' },
-  colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  colorRing: { padding: 3, borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
-  colorDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  tpl: { flex: 1, backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 8, borderWidth: 2, borderColor: Brand.border, ...Shadow.sm },
+  colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  colorRing: { padding: 2, borderRadius: 20, borderWidth: 2, borderColor: 'transparent' },
+  colorDot: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  tpl: { flex: 1, backgroundColor: Brand.surface, borderRadius: 16, padding: 6, borderWidth: 2, borderColor: Brand.border },
   tplOn: { borderColor: Brand.primary },
   tplSwatch: { height: 54, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
-  tplName: { fontSize: 13.5, fontWeight: '800', color: Brand.text, marginTop: 7 },
-  tplDesc: { fontSize: 11, color: Brand.textSubtle, marginTop: 2, lineHeight: 14 },
-  previewBox: { height: 470, marginTop: 14, borderRadius: Radius.xl, overflow: 'hidden', backgroundColor: Brand.surfaceAlt, borderWidth: 1, borderColor: Brand.border },
+  tplName: { fontSize: 13, fontWeight: '800', color: Brand.text, marginTop: 5, marginLeft: 2 },
+  tplDesc: { fontSize: 10.5, color: Brand.textSubtle, marginTop: 1, lineHeight: 13, marginLeft: 2 },
+  previewBox: { height: 440, marginTop: 10, borderRadius: 20, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.6)', borderWidth: 1, borderColor: Brand.border },
   webview: { flex: 1, backgroundColor: 'transparent' },
-  previewHint: { textAlign: 'center', fontSize: 12, color: Brand.textSubtle, marginTop: 6 },
-  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: Brand.warningSoft, padding: 10, borderRadius: Radius.md, marginTop: 12 },
-  noticeText: { flex: 1, fontSize: 12.5, color: Brand.text, lineHeight: 17 },
-  filters: { flexDirection: 'row', gap: 6, marginTop: 14 },
-  filter: { flexShrink: 1, paddingHorizontal: 9, paddingVertical: 6, borderRadius: Radius.pill, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border },
+  previewHint: { textAlign: 'center', fontSize: 11.5, color: Brand.textSubtle, marginTop: 4 },
+  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, backgroundColor: Brand.warningSoft, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12, marginTop: 8 },
+  noticeText: { flex: 1, fontSize: 12, color: Brand.text, lineHeight: 16 },
+  filters: { flexDirection: 'row', gap: 6, marginTop: 12 },
+  filter: { flexShrink: 1, paddingHorizontal: 9, paddingVertical: 5, borderRadius: Radius.pill, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border },
   filterOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },
   filterText: { fontSize: 12, fontWeight: '700', color: Brand.textMuted },
   filterTextOn: { color: '#fff' },
-  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, borderRadius: Radius.md, paddingHorizontal: 12, marginTop: 10, marginBottom: 8 },
-  searchInput: { flex: 1, paddingVertical: 9, fontSize: 14, color: Brand.text },
-  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 10, marginTop: 8, borderWidth: 1.5, borderColor: Brand.border },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, borderRadius: 12, paddingHorizontal: 12, marginTop: 8, marginBottom: 2 },
+  searchInput: { flex: 1, paddingVertical: 0, fontSize: 13.5, color: Brand.text },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 10, marginTop: 6, borderWidth: 1.5, borderColor: Brand.border },
   rowActive: { borderColor: Brand.primary, backgroundColor: '#F7F7FF' },
-  rowPhoto: { width: 40, height: 40, borderRadius: 20, backgroundColor: Brand.surfaceAlt },
+  rowPhoto: { width: 36, height: 36, borderRadius: 18, backgroundColor: Brand.surfaceAlt },
   noPhotoDot: { position: 'absolute', right: -2, bottom: -2, width: 16, height: 16, borderRadius: 8, backgroundColor: Brand.warning, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#fff' },
   rowBody: { flex: 1, marginLeft: 10, marginRight: 6 },
-  rowName: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
+  rowName: { fontSize: 14, fontWeight: '700', color: Brand.text },
   rowMeta: { fontSize: 12, color: Brand.textSubtle, marginTop: 1 },
   roleChip: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: Radius.pill },
   roleChipText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.5 },
-  shareBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primarySoft, marginLeft: 8 },
+  shareBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primarySoft, marginLeft: 8 },
   emptyList: { textAlign: 'center', color: Brand.textSubtle, marginTop: 20, fontSize: 14 },
-  bottomBar: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, paddingBottom: 18, backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border },
-  allBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: Brand.primary, paddingVertical: 14, borderRadius: Radius.md },
-  allBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  // In normal flow (not absolute) so the list ends right above it and the safe area keeps it clear of the phone's buttons.
+  bottomBar: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, backgroundColor: 'rgba(255,255,255,0.92)', borderTopWidth: 1, borderTopColor: Brand.border },
+  allBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: Brand.primary, paddingVertical: 12, borderRadius: 14 },
+  allBtnText: { color: '#fff', fontWeight: '800', fontSize: 14.5 },
 });

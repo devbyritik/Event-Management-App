@@ -20,6 +20,7 @@ import { db } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
 import { hasGeo, openInMaps } from '../lib/places';
 import { teamSizeLabel } from '../lib/teams';
+import { allowsMultipleActivities, eventActivities } from '../constants/eventMeta';
 
 const STATUS = {
   pending: { label: 'PENDING', color: Brand.warning, bg: Brand.warningSoft, icon: 'time-outline' },
@@ -159,6 +160,12 @@ export default function EventRequestsScreen() {
               <Text style={styles.detail}><Text style={styles.detailKey}>Ends: </Text>{formatDateTime(item.endDate)}</Text>
               {item.maxParticipants ? <Text style={styles.detail}><Text style={styles.detailKey}>Expected: </Text>{item.maxParticipants}</Text> : null}
               {item.category ? <Text style={styles.detail}><Text style={styles.detailKey}>Category: </Text>{item.category}</Text> : null}
+              {eventActivities(item).length ? (
+                <Text style={styles.detail}>
+                  <Text style={styles.detailKey}>Activities: </Text>{eventActivities(item).join(', ')}
+                  {eventActivities(item).length > 1 ? ` (${allowsMultipleActivities(item) ? 'participants can pick several' : 'participants pick one'})` : ''}
+                </Text>
+              ) : null}
             </View>
             {item.motivation ? (
               <View style={{ marginTop: 10 }}>

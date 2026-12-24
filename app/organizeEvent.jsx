@@ -25,9 +25,10 @@ import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import FeatureToggle from '../components/FeatureToggle';
 import LocationPicker from '../components/LocationPicker';
+import SelectSheet from '../components/SelectSheet';
 import VenueMap from '../components/VenueMap';
 import { Brand, Radius } from '../constants/brand';
-import { CATEGORIES } from '../constants/eventMeta';
+import { CATEGORIES, MAX_ACTIVITIES, MAX_ACTIVITY_LENGTH, SUBCATEGORIES, cleanActivities } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
 import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
@@ -191,6 +192,9 @@ const OrganizeEventScreen = () => {
   const [endDate, setEndDate] = useState(at(1, 17));
   const [image, setImage] = useState(null);
   const [category, setCategory] = useState('Technical');
+  // Subcategories ("activities") the event offers; participants pick from them when registering.
+  const [activities, setActivities] = useState([]);
+  const [activityMode, setActivityMode] = useState('single'); // 'single' | 'multiple' per participant
   const [motivation, setMotivation] = useState('');
   const [resources, setResources] = useState('');
   const [errors, setErrors] = useState({});
@@ -223,6 +227,8 @@ const OrganizeEventScreen = () => {
           setFee(r.fee > 0 ? String(r.fee) : '');
           setMaxParticipants(r.maxParticipants ? String(r.maxParticipants) : '');
           if (r.category) setCategory(r.category);
+          setActivities(cleanActivities(r.activities));
+          setActivityMode(r.multipleActivities === true ? 'multiple' : 'single');
           if (toDate(r.startDate)) setStartDate(toDate(r.startDate));
           if (toDate(r.endDate)) setEndDate(toDate(r.endDate));
         }
@@ -252,6 +258,7 @@ const OrganizeEventScreen = () => {
     if (title.trim().length < 3) next.title = 'Give your event a title (at least 3 characters)';
     if (description.trim().length < 10) next.description = 'Describe the event (at least 10 characters)';
     if (!location.trim()) next.location = 'Where will it happen?';
+    if (activities.length > MAX_ACTIVITIES) next.activities = `Up to ${MAX_ACTIVITIES} activities`;
     if (type === 'Team' && !(minTeam >= 1 && maxTeam <= MAX_TEAM && minTeam <= maxTeam)) next.teamSize = `Team size must be between 1 and ${MAX_TEAM}, minimum ≤ maximum`;
     if (pricing === 'Paid') {
       const n = Number(fee);
@@ -278,7 +285,7 @@ const OrganizeEventScreen = () => {
   // Same form, split into steps. "Next" checks only the current step's fields;
   // submitting still checks everything (and jumps back to the first step with a problem).
   const steps = [
-    { key: 'basic', title: 'Basic info', icon: 'document-text-outline', fields: ['title', 'description', 'location'] },
+    { key: 'basic', title: 'Basic info', icon: 'document-text-outline', fields: ['title', 'activities', 'description', 'location'] },
     { key: 'people', title: 'Participation', icon: 'people-outline', fields: ['teamSize', 'fee', 'maxParticipants'] },
     { key: 'schedule', title: 'Schedule', icon: 'calendar-outline', fields: ['startDate', 'endDate'] },
     ...(isRequestMode
@@ -313,6 +320,9 @@ const OrganizeEventScreen = () => {
     minTeamSize: type === 'Team' ? minTeam : null,
     maxTeamSize: type === 'Team' ? maxTeam : null,
     category,
+    // [] = no activities (registration works as before).
+    activities: cleanActivities(activities),
+    multipleActivities: activityMode === 'multiple' && cleanActivities(activities).length > 1,
     fee: pricing === 'Paid' ? Number(fee) : 0,
     maxParticipants: maxParticipants.trim() ? Number(maxParticipants) : null,
     startDate,
@@ -621,12 +631,67 @@ const OrganizeEventScreen = () => {
           )}
 
 
-          <SectionHead n="1" title="Basic info" sub="Name, category, description and venue" />
+          <SectionHead n="1" title="Basic info" sub="Name, category, activities and venue" />
           <View style={styles.card}>
             <Field label="Event title" placeholder="e.g. CodeStorm 3.0" value={title} max={60} error={errors.title}
               onChangeText={(t) => { setTitle(t); clear('title'); }} />
-            <Text style={styles.label}>Category</Text>
-            <ChipSelect size="sm" options={CATEGORIES} value={category} onChange={setCategory} style={{ marginBottom: 16 }} />
+            <SelectSheet
+              label="Category"
+              placeholder="Choose a category"
+              icon="pricetag-outline"
+              options={CATEGORIES}
+              value={category}
+              searchPlaceholder="Search categories"
+              onChange={(c) => {
+                if (c === category) return;
+                setCategory(c);
+                // Activities belong to a category: start again for the new one.
+                setActivities([]);
+                setActivityMode('single');
+                clear('activities');
+              }}
+            />
+            <SelectSheet
+              label="Activities (subcategories)"
+              placeholder="Optional · choose or add activities"
+              icon="layers-outline"
+              sheetTitle="Activities"
+              multiple
+              allowCustom
+              maxSelected={MAX_ACTIVITIES}
+              maxLength={MAX_ACTIVITY_LENGTH}
+              options={SUBCATEGORIES[category] || []}
+              value={activities}
+              searchPlaceholder="Search activities"
+              emptyText="No suggestions. Type a name to add your own."
+              error={errors.activities}
+              hint={activities.length ? 'Participants choose from these when they register.' : 'Leave empty if the event has a single activity.'}
+              onChange={(list) => {
+                const next = cleanActivities(list);
+                setActivities(next);
+                if (next.length < 2) setActivityMode('single');
+                clear('activities');
+              }}
+            />
+            {activities.length > 1 && (
+              <View style={styles.activityModeBox}>
+                <Text style={styles.label}>Each participant can choose</Text>
+                <ChipSelect
+                  size="sm"
+                  options={[
+                    { value: 'single', label: 'One activity', icon: 'radio-button-on-outline' },
+                    { value: 'multiple', label: 'Multiple activities', icon: 'checkbox-outline' },
+                  ]}
+                  value={activityMode}
+                  onChange={setActivityMode}
+                />
+                <Text style={styles.hint}>
+                  {activityMode === 'multiple'
+                    ? `Participants can register for any number of the ${activities.length} activities.`
+                    : `Participants pick one of the ${activities.length} activities.`}
+                </Text>
+              </View>
+            )}
             <Field label="Tagline" placeholder="e.g. The ultimate 24-hour coding showdown" value={tagline} max={80} hint="A one-line hook shown on the event card" onChangeText={setTagline} />
             <Field label="Description" placeholder="What will participants do? Rules, prizes, eligibility…" value={description} max={1000}
               multiline inputStyle={styles.multiline} error={errors.description}
@@ -970,6 +1035,7 @@ const styles = StyleSheet.create({
   pitchText: { fontSize: 13.5, color: Brand.text, lineHeight: 19 },
   error: { color: Brand.error, fontSize: 12.5, marginTop: 6, marginLeft: 2 },
   hint: { color: Brand.textSubtle, fontSize: 12, marginTop: 6, marginLeft: 2 },
+  activityModeBox: { marginTop: -2, marginBottom: 16, padding: 12, borderRadius: 16, backgroundColor: 'rgba(124,108,230,0.06)', borderWidth: 1, borderColor: '#E6E1F7' },
   imagePicker: { height: 190, width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', justifyContent: 'center', alignItems: 'center', borderRadius: 24, marginBottom: 24, overflow: 'hidden', borderWidth: 1.5, borderColor: '#CFC4F8', borderStyle: 'dashed' },
   imagePreview: { height: '100%', width: '100%' },
   changePoster: { position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(15,23,42,0.7)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.pill },

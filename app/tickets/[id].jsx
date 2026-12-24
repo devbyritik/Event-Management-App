@@ -17,6 +17,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { appAlert } from '../../lib/dialog';
+import { chosenActivities } from '../../constants/eventMeta';
 import {
   HOLDER_ROLE_LABEL, addTicketsToBatch, loadTeam, ticketPayload, useMyTickets,
 } from '../../lib/tickets';
@@ -121,6 +122,9 @@ export default function TicketsScreen() {
         <TouchableOpacity style={styles.eventCard} activeOpacity={0.8} onPress={() => router.push(`/event/${registration.eventId}`)}>
           <Text style={styles.eventTitle}>{registration.eventName || event?.title}</Text>
           {isTeam ? <Text style={styles.eventMeta}>Team: {registration.teamName}</Text> : null}
+          {chosenActivities(registration).length ? (
+            <Text style={styles.eventMeta}>Activit{chosenActivities(registration).length !== 1 ? 'ies' : 'y'}: {chosenActivities(registration).join(', ')}</Text>
+          ) : null}
           <Text style={styles.eventMeta}>
             {ended ? 'Ended' : 'Valid until'} {formatDateTime(event?.endDate || registration.eventEndDate)}
           </Text>
