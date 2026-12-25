@@ -24,7 +24,7 @@ SplashScreen.setOptions({ duration: 300, fade: true });
 // screens fighting over it.
 // Status bar is "light" (white icons) only on screens with a dark top:
 // the auth hero and the splash. Everything else uses a light top → dark icons.
-const LIGHT_STATUS_ROUTES = new Set(['(auth)', '(tabs)/events']);
+const LIGHT_STATUS_ROUTES = new Set(['(auth)', '(tabs)/events', 'leaderboard']);
 const statusBarStyleFor = (segments) => {
   const [first, second] = segments;
   if (LIGHT_STATUS_ROUTES.has(first) || LIGHT_STATUS_ROUTES.has(`${first}/${second}`)) return 'light';
