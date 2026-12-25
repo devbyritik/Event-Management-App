@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
-import { POSITION_META, certificateId, formatDateTime, toDate } from '../../constants/rewards';
+import { POSITION_META, certificateId, formatDateTime, toDate, winnersAt } from '../../constants/rewards';
 import { allowsMultipleActivities, chosenActivities, eventActivities, visibilityLabel, visibilityOf } from '../../constants/eventMeta';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import EventHero from '../../components/EventHero';
@@ -354,23 +354,32 @@ const EventDetailScreen = () => {
         {event.resultsPublished && (
           <View style={styles.sectionCard}>
             <Text style={styles.detailsTitle}>🏆 Results</Text>
-            {[1, 2, 3].filter((p) => results[p]).length === 0 ? (
+            {[1, 2, 3].filter((p) => winnersAt(results, p).length).length === 0 ? (
               <Text style={styles.description}>Results are out — all participants received participation certificates.</Text>
-            ) : [1, 2, 3].filter((p) => results[p]).map((p) => (
-              <View key={p} style={[styles.winnerRow, { backgroundColor: POSITION_META[p].bg }]}>
-                <Text style={{ fontSize: 22 }}>{POSITION_META[p].medal}</Text>
-                <View style={{ marginLeft: 10, flex: 1 }}>
-                  <Text style={styles.winnerName}>
-                    {results[p].teamName ? `Team ${results[p].teamName}` : results[p].name}
-                    {results[p].userId === user?.uid || (results[p].memberIds || []).includes(user?.uid) ? ' (you)' : ''}
-                  </Text>
-                  {results[p].teamName && (results[p].memberNames || []).length ? (
-                    <Text style={styles.winnerMembers}>{results[p].memberNames.join(' · ')}</Text>
-                  ) : null}
-                  <Text style={[styles.winnerPos, { color: POSITION_META[p].color }]}>{POSITION_META[p].label}</Text>
+            ) : [1, 2, 3].filter((p) => winnersAt(results, p).length).map((p) => {
+              const winners = winnersAt(results, p);
+              return (
+                <View key={p} style={[styles.winnerRow, { backgroundColor: POSITION_META[p].bg }]}>
+                  <Text style={{ fontSize: 22 }}>{POSITION_META[p].medal}</Text>
+                  <View style={{ marginLeft: 10, flex: 1 }}>
+                    <Text style={[styles.winnerPos, { color: POSITION_META[p].color, marginTop: 0 }]}>
+                      {POSITION_META[p].label}{winners.length > 1 ? ` · ${winners.length} winners` : ''}
+                    </Text>
+                    {winners.map((w, i) => (
+                      <View key={w.regId || i} style={i > 0 && styles.winnerNext}>
+                        <Text style={styles.winnerName}>
+                          {w.teamName ? `Team ${w.teamName}` : w.name}
+                          {w.userId === user?.uid || (w.memberIds || []).includes(user?.uid) ? ' (you)' : ''}
+                        </Text>
+                        {w.teamName && (w.memberNames || []).length ? (
+                          <Text style={styles.winnerMembers}>{w.memberNames.join(' · ')}</Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
             {hasCertificate && (
               <TouchableOpacity style={styles.certLink} onPress={() => router.push('/myCertificates')}>
                 <Ionicons name="ribbon" size={16} color={Brand.primary} />
@@ -628,7 +637,7 @@ const styles = StyleSheet.create({
   detailIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
   detailLabel: { fontSize: 12, color: Brand.textSubtle, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6 },
   detailText: { fontSize: 15.5, color: Brand.text, fontWeight: '600', marginTop: 2 },
-  winnerRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, marginBottom: 8 },
+  winnerRow: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, borderRadius: Radius.md, marginBottom: 8 },
   winnerName: { fontSize: 15.5, fontWeight: '700', color: Brand.text },
   winnerPos: { fontSize: 12.5, fontWeight: '700', marginTop: 1 },
   certLink: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
@@ -666,6 +675,7 @@ const styles = StyleSheet.create({
   teamName: { fontSize: 16, fontWeight: '600', color: Brand.text },
   teamMembers: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 2 },
   winnerMembers: { fontSize: 12.5, color: Brand.textMuted, marginTop: 2 },
+  winnerNext: { marginTop: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(0,0,0,0.08)' },
   memberHint: { fontSize: 12.5, color: Brand.textSubtle, textAlign: 'center', marginTop: 4, marginBottom: 6 },
   noTeamsText: { textAlign: 'center', fontSize: 15, color: Brand.textSubtle, marginVertical: 20 },
   modalButton: { flexDirection: 'row', justifyContent: 'center', backgroundColor: Brand.primary, padding: 15, borderRadius: Radius.md, alignItems: 'center', marginTop: 10 },

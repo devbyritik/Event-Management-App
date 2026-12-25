@@ -21,6 +21,14 @@ export const PARTICIPATION_META = {
   bg: '#EEF2FF',
 };
 
+// Winners stored for a place on event.results. A place can have several winners (ties):
+// new events store a list, older events stored a single winner object — both are read here.
+export const winnersAt = (results, place) => {
+  const v = results?.[place];
+  if (!v) return [];
+  return (Array.isArray(v) ? v : [v]).filter(Boolean);
+};
+
 export const certificateMeta = (cert) =>
   cert?.position && POSITION_META[cert.position] ? POSITION_META[cert.position] : PARTICIPATION_META;
 

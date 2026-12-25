@@ -1,6 +1,7 @@
 // Publish Results — pick 1st / 2nd / 3rd for an ended event, then issue certificates
-// (position or participation) and award leaderboard points. For team events a whole TEAM is
-// picked: every member gets that position's certificate, points and medal.
+// (position or participation) and award leaderboard points. Each place can have SEVERAL winners
+// (ties). For team events whole TEAMS are picked: every member gets that position's
+// certificate, points and medal, so the leaderboard ranks people, not teams.
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
@@ -24,7 +25,7 @@ export default function PublishResultsScreen() {
 
   const [event, setEvent] = useState(null);
   const [entries, setEntries] = useState([]);
-  const [positions, setPositions] = useState({ 1: null, 2: null, 3: null });
+  const [positions, setPositions] = useState({ 1: [], 2: [], 3: [] });
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState('');
@@ -66,22 +67,25 @@ export default function PublishResultsScreen() {
     })();
   }, [id, user]);
 
-  const positionOf = (regId) => [1, 2, 3].find((p) => positions[p] === regId) || null;
+  const positionOf = (regId) => [1, 2, 3].find((p) => positions[p].includes(regId)) || null;
+  const winnersOf = (p) => positions[p].map((regId) => entries.find((x) => x.regId === regId)).filter(Boolean);
   const entryLabel = (e) => (e ? (e.teamName ? `Team ${e.teamName}` : e.people[0]?.name || 'Participant') : '');
   const peopleCount = new Set(entries.flatMap((e) => e.people.map((x) => x.userId))).size;
   const isTeamEvent = entries.some((e) => e.type === 'Team');
 
+  // Several teams / people can share a place; each one can hold only ONE place.
   const toggle = (regId, p) => {
     setPositions((prev) => {
-      const next = { ...prev };
-      // A team / person can hold only one position.
-      [1, 2, 3].forEach((k) => { if (next[k] === regId) next[k] = null; });
-      if (prev[p] !== regId) next[p] = regId;
+      const had = prev[p].includes(regId);
+      const next = { 1: [], 2: [], 3: [] };
+      [1, 2, 3].forEach((k) => { next[k] = prev[k].filter((r) => r !== regId); });
+      if (!had) next[p] = [...next[p], regId];
       return next;
     });
   };
 
-  const winnersCount = [1, 2, 3].filter((p) => positions[p]).length;
+  const winnersCount = [1, 2, 3].reduce((n, p) => n + positions[p].length, 0);
+  const winnerWord = isTeamEvent ? 'team' : 'winner';
 
   const confirmPublish = () => {
     if (design.mode === 'single' && !design.single) {
@@ -90,12 +94,14 @@ export default function PublishResultsScreen() {
     if (design.mode === 'separate' && (!design.winner || !design.participation)) {
       return appAlert('Choose both designs', 'Select a design for winners and one for participants, or switch to “One for all”.', undefined, { type: 'warning' });
     }
-    const missing = [1, 2, 3].filter((p) => !positions[p] && entries.length >= p);
+    const missing = [1, 2, 3].filter((p) => !positions[p].length && entries.length >= p);
     const lines = [
       `${peopleCount} participant${peopleCount !== 1 ? 's' : ''} will receive a certificate.`,
-      ...[1, 2, 3].filter((p) => positions[p]).map((p) => {
-        const e = entries.find((x) => x.regId === positions[p]);
-        return `${POSITION_META[p].medal} ${entryLabel(e)}${e?.teamName ? ` — all ${e.people.length} members` : ''}`;
+      ...[1, 2, 3].filter((p) => positions[p].length).map((p) => {
+        const list = winnersOf(p)
+          .map((e) => `${entryLabel(e)}${e.teamName ? ` (${e.people.length} member${e.people.length !== 1 ? 's' : ''})` : ''}`)
+          .join(', ');
+        return `${POSITION_META[p].medal} ${list}`;
       }),
       missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
       `\nDesign: ${design.mode === 'default' ? 'Default HeckFest certificate' : design.mode === 'single' ? 'Your design (one for all)' : 'Separate winner & participation designs'}`,
@@ -157,7 +163,7 @@ export default function PublishResultsScreen() {
           ) : null}
         </View>
         {[1, 2, 3].map((p) => {
-          const active = positions[p] === item.regId;
+          const active = positions[p].includes(item.regId);
           return (
             <TouchableOpacity
               key={p}
@@ -186,17 +192,24 @@ export default function PublishResultsScreen() {
             <Text style={styles.title}>{event.title}</Text>
             <Text style={styles.sub}>
               {isTeamEvent
-                ? 'Tap 1, 2 or 3 to choose the winning teams — every member of a team gets its position. Everyone else gets a participation certificate.'
-                : 'Tap 1, 2 or 3 to choose the winners. Everyone else gets a participation certificate.'}
+                ? 'Tap 1, 2 or 3 to choose the winning teams. A place can have more than one team, and every member gets that place’s points. Everyone else gets a participation certificate.'
+                : 'Tap 1, 2 or 3 to choose the winners. A place can have more than one person. Everyone else gets a participation certificate.'}
             </Text>
             <View style={styles.podium}>
               {[1, 2, 3].map((p) => {
-                const who = entries.find((x) => x.regId === positions[p]);
+                const who = winnersOf(p);
                 return (
                   <View key={p} style={[styles.podiumSlot, { backgroundColor: POSITION_META[p].bg }]}>
                     <Text style={styles.podiumMedal}>{POSITION_META[p].medal}</Text>
-                    <Text style={[styles.podiumName, { color: who ? Brand.text : Brand.placeholder }]} numberOfLines={1}>{who ? entryLabel(who) : 'Not set'}</Text>
-                    <Text style={[styles.podiumPts, { color: POSITION_META[p].color }]}>+{POINTS[p]} pts</Text>
+                    <Text style={[styles.podiumName, { color: who.length ? Brand.text : Brand.placeholder }]} numberOfLines={1}>
+                      {who.length ? entryLabel(who[0]) : 'Not set'}
+                    </Text>
+                    {who.length > 1 ? (
+                      <Text style={[styles.podiumMore, { color: POSITION_META[p].color }]} numberOfLines={1}>
+                        +{who.length - 1} more · {who.length} {winnerWord}s
+                      </Text>
+                    ) : null}
+                    <Text style={[styles.podiumPts, { color: POSITION_META[p].color }]}>+{POINTS[p]} pts{isTeamEvent ? ' each' : ''}</Text>
                   </View>
                 );
               })}
@@ -228,7 +241,7 @@ export default function PublishResultsScreen() {
           {publishing ? <ActivityIndicator color="#fff" /> : (
             <>
               <Ionicons name="trophy" size={18} color="#fff" />
-              <Text style={styles.publishText}>Publish results · {winnersCount}/3 winners</Text>
+              <Text style={styles.publishText}>Publish results · {winnersCount} {winnerWord}{winnersCount !== 1 ? 's' : ''}</Text>
             </>
           )}
         </TouchableOpacity>
@@ -249,6 +262,7 @@ const styles = StyleSheet.create({
   podiumMedal: { fontSize: 26 },
   podiumName: { fontSize: 13, fontWeight: '700', marginTop: 4 },
   podiumPts: { fontSize: 11.5, fontWeight: '800', marginTop: 2 },
+  podiumMore: { fontSize: 11, fontWeight: '700', marginTop: 1 },
   infoRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, backgroundColor: Brand.primarySoft, padding: 10, borderRadius: Radius.md },
   infoText: { marginLeft: 6, color: Brand.primaryDark, fontWeight: '600', fontSize: 13 },
   section: { fontSize: 12, fontWeight: '800', color: Brand.textSubtle, letterSpacing: 1, marginTop: 20, marginBottom: 10 },
