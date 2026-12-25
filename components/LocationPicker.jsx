@@ -4,6 +4,9 @@
 //  - Search by name: suggestions while typing; the keyboard's Search button (or "Search
 //    everywhere") asks every search service + the phone's own address finder.
 //  - Or drag the map so the pin sits on the venue.
+//  - A chosen search result keeps ITS name (the map settling on it is not a drag).
+//  - "Use my current location": if a registered organisation (or another well-known place such
+//    as a college, hospital or stadium) is right there, its name is shown; otherwise the address.
 // Returns { lat, lng, address, name } through onPick.
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
@@ -12,14 +15,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { appAlert } from '../lib/dialog';
+import { useOrganizations } from '../lib/organizations';
 import {
-  DEFAULT_CENTER, formatCoords, getCurrentLocation, getLastKnownLocation, mapHtml, mapSource,
-  reverseGeocode, searchPlaces, searchPlacesEverywhere,
+  DEFAULT_CENTER, formatCoords, getCurrentLocation, getLastKnownLocation, mapHtml, mapSource, metres,
+  notablePlaceAt, orgMatchesPlace, reverseGeocode, searchPlaces, searchPlacesEverywhere,
 } from '../lib/places';
 
 const isWeb = Platform.OS === 'web';
-
-const near = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 0.00015 && Math.abs(a.lng - b.lng) < 0.00015;
 
 function distanceLabel(from, to) {
   if (!from || !to) return '';
@@ -45,11 +47,15 @@ function PickerBody({ initial, onClose, onPick }) {
   const meRef = useRef(null);
   const start = initial ? { lat: initial.lat, lng: initial.lng, zoom: 17 } : DEFAULT_CENTER;
   const centerRef = useRef(start);
-  const expectMove = useRef(null); // a move we caused ourselves — its address is already known
   const searchTimer = useRef(null);
   const searchAbort = useRef(null);
   const lookupTimer = useRef(null);
   const lookupAbort = useRef(null);
+  const pinnedRef = useRef(null); // a place we put the pin on ourselves (search result / my location)
+  const userChose = useRef(false); // the user picked something, so a late GPS fix must not move the pin
+  const { orgs } = useOrganizations();
+  const orgsRef = useRef([]);
+  useEffect(() => { orgsRef.current = orgs; }, [orgs]);
 
   const [map, setMap] = useState(() => ({ key: 0, html: mapHtml({ ...start, mode: 'picker' }) }));
   const [mapStatus, setMapStatus] = useState('loading'); // loading | ok | offline
@@ -86,33 +92,81 @@ function PickerBody({ initial, onClose, onPick }) {
       lookupAbort.current = ctrl;
       try {
         const p = await reverseGeocode(lat, lng, { signal: ctrl.signal });
-        setPlace({ ...p, lat, lng });
+        if (ctrl.signal.aborted || lookupAbort.current !== ctrl) return; // something else was chosen meanwhile
+        const org = (orgsRef.current || []).find((o) => orgMatchesPlace(o.name, p));
+        setPlace(org
+          ? { ...p, lat, lng, name: org.name, source: 'org', org: { id: org.id, name: org.name }, address: [org.name, p.detail].filter(Boolean).join(', ') }
+          : { ...p, lat, lng });
       } catch (e) {
-        if (e?.name !== 'AbortError') setPlace({ lat, lng, name: 'Pinned location', detail: formatCoords(lat, lng), address: formatCoords(lat, lng) });
+        if (e?.name !== 'AbortError' && lookupAbort.current === ctrl) setPlace({ lat, lng, name: 'Pinned location', detail: formatCoords(lat, lng), address: formatCoords(lat, lng) });
       } finally {
         if (lookupAbort.current === ctrl) setLookingUp(false);
       }
     }, delay);
   };
 
+  const showKnown = (knownPlace) => {
+    clearTimeout(lookupTimer.current);
+    lookupAbort.current?.abort();
+    lookupAbort.current = null; // any lookup still running is now stale
+    setLookingUp(false);
+    pinnedRef.current = knownPlace;
+    setPlace(knownPlace);
+  };
+
   // Put the pin on a point we chose (search result / my location) and fill in its address.
   const pinAt = (lat, lng, zoom, knownPlace) => {
-    expectMove.current = { lat, lng };
     centerRef.current = { lat, lng, zoom };
+    pinnedRef.current = knownPlace ? { ...knownPlace, lat, lng } : null;
     moveMap(lat, lng, zoom);
-    if (knownPlace) {
-      clearTimeout(lookupTimer.current);
-      lookupAbort.current?.abort();
-      setLookingUp(false);
-      setPlace(knownPlace);
-    } else {
-      lookup(lat, lng, 0);
-    }
+    if (knownPlace) showKnown({ ...knownPlace, lat, lng });
+    else lookup(lat, lng, 0);
+  };
+
+  // The phone's position: a registered organisation there → its name; else another well-known
+  // place (college, hospital …) → its name; else the normal address.
+  const pinMyLocation = (loc, zoom) => {
+    centerRef.current = { lat: loc.lat, lng: loc.lng, zoom };
+    pinnedRef.current = { lat: loc.lat, lng: loc.lng };
+    moveMap(loc.lat, loc.lng, zoom);
+    clearTimeout(lookupTimer.current);
+    lookupAbort.current?.abort();
+    const ctrl = new AbortController();
+    lookupAbort.current = ctrl;
+    setLookingUp(true);
+    (async () => {
+      try {
+        const [notable, address] = await Promise.all([
+          notablePlaceAt(loc.lat, loc.lng, { orgs: orgsRef.current, signal: ctrl.signal }).catch((e) => {
+            if (e?.name === 'AbortError') throw e;
+            return null;
+          }),
+          reverseGeocode(loc.lat, loc.lng, { signal: ctrl.signal }),
+        ]);
+        if (ctrl.signal.aborted || lookupAbort.current !== ctrl) return;
+        let p = address;
+        if (notable) {
+          p = { ...notable, detail: notable.detail || address.address };
+        } else {
+          // The address itself may carry a registered organisation's name.
+          const org = (orgsRef.current || []).find((o) => orgMatchesPlace(o.name, address));
+          if (org) p = { ...address, name: org.name, source: 'org', org: { id: org.id, name: org.name } };
+        }
+        p = { ...p, lat: loc.lat, lng: loc.lng, address: [p.name, p.detail].filter(Boolean).join(', ') || p.address };
+        showKnown(p);
+      } catch (e) {
+        if (e?.name === 'AbortError' || lookupAbort.current !== ctrl) return;
+        showKnown({ lat: loc.lat, lng: loc.lng, name: 'Pinned location', detail: formatCoords(loc.lat, loc.lng), address: formatCoords(loc.lat, loc.lng) });
+      } finally {
+        if (lookupAbort.current === ctrl) setLookingUp(false);
+      }
+    })();
   };
 
   // ---------- my location ----------
   const goToMyLocation = async ({ auto = false } = {}) => {
     Keyboard.dismiss();
+    if (!auto) userChose.current = false; // tapping the button is a choice too
     setLocStatus('locating');
     if (auto) {
       // Start near the user straight away if the phone already knows roughly where they are.
@@ -121,7 +175,7 @@ function PickerBody({ initial, onClose, onPick }) {
         meRef.current = quick;
         setMe(quick);
         showMeDot(quick);
-        pinAt(quick.lat, quick.lng, 16);
+        if (!userChose.current) pinMyLocation(quick, 16);
       }
     }
     const res = await getCurrentLocation({ ask: true });
@@ -130,7 +184,11 @@ function PickerBody({ initial, onClose, onPick }) {
       setMe(res);
       showMeDot(res);
       setLocStatus('ok');
-      pinAt(res.lat, res.lng, 17);
+      // Opening the picker: don't jump away from a place the user already chose meanwhile.
+      if (auto && userChose.current) return;
+      // The quick guess was already this spot → keep its result instead of looking it up again.
+      if (auto && pinnedRef.current && metres(pinnedRef.current, res) < 25) return;
+      pinMyLocation(res, 17);
       return;
     }
     setLocStatus(meRef.current ? 'ok' : res.status);
@@ -217,6 +275,7 @@ function PickerBody({ initial, onClose, onPick }) {
     setResults([]);
     setSearchError('');
     setQuery(p.name);
+    userChose.current = true;
     pinAt(p.lat, p.lng, 17, p);
   };
 
@@ -236,14 +295,16 @@ function PickerBody({ initial, onClose, onPick }) {
     } else if (msg.type === 'offline') {
       setMapStatus('offline');
     } else if (msg.type === 'movestart') {
-      if (!expectMove.current) setLookingUp(true);
+      if (msg.user) setLookingUp(true);
     } else if (msg.type === 'move') {
       centerRef.current = { lat: msg.lat, lng: msg.lng, zoom: msg.zoom };
-        if (near(expectMove.current, msg)) {
-        expectMove.current = null;
-        return;
-      }
-      expectMove.current = null;
+      // Only a move made by the user's finger changes the place. Our own moves (search result,
+      // my location) and resizes (keyboard closing) keep the chosen place and its name.
+      if (!msg.user) return;
+      // A pinch / tiny nudge that leaves the pin on the chosen place keeps its name too.
+      if (pinnedRef.current && metres(pinnedRef.current, msg) < 12) { setLookingUp(false); return; }
+      pinnedRef.current = null;
+      userChose.current = true;
       lookup(msg.lat, msg.lng);
     }
   };
@@ -415,6 +476,13 @@ function PickerBody({ initial, onClose, onPick }) {
               <>
                 <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
                 <Text style={styles.placeDetail} numberOfLines={2}>{place.detail || formatCoords(place.lat, place.lng)}</Text>
+                {place.source === 'org' || place.source === 'notable' ? (
+                  <View style={[styles.tag, place.source === 'org' ? styles.tagOrg : styles.tagPhone]}>
+                    <Text style={[styles.tagText, place.source === 'org' ? styles.tagOrgText : styles.tagPhoneText]}>
+                      {place.source === 'org' ? 'Registered organisation' : 'Well-known place nearby'}
+                    </Text>
+                  </View>
+                ) : null}
               </>
             ) : locStatus === 'locating' ? (
               <Text style={styles.placeDetail}>Finding your current location…</Text>
@@ -477,6 +545,8 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 10.5, fontWeight: '800', color: Brand.warning, letterSpacing: 0.2 },
   tagPhone: { backgroundColor: Brand.infoSoft },
   tagPhoneText: { color: Brand.info },
+  tagOrg: { backgroundColor: Brand.successSoft },
+  tagOrgText: { color: Brand.success },
   similarNote: { paddingHorizontal: 12, paddingVertical: 9, fontSize: 12, lineHeight: 17, color: Brand.text, backgroundColor: Brand.warningSoft },
   searchError: { padding: 14, color: Brand.textMuted, fontSize: 13.5, lineHeight: 19 },
   moreRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: Brand.primarySoft },
