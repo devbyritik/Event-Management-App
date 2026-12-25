@@ -9,27 +9,9 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthInput from '../components/auth/AuthInput';
-import { Brand } from '../constants/brand';
 import { auth } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
-
-// 0-4 strength score (same idea as sign-up)
-const score = (pw) => {
-  if (!pw) return 0;
-  let s = 0;
-  if (pw.length >= 8) s++;
-  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
-  if (/\d/.test(pw)) s++;
-  if (/[^A-Za-z0-9]/.test(pw)) s++;
-  return pw.length < 6 ? Math.min(s, 1) : Math.max(s, 1);
-};
-const LEVELS = [
-  { label: '', color: Brand.border },
-  { label: 'WEAK', color: Brand.error },
-  { label: 'FAIR', color: Brand.warning },
-  { label: 'GOOD', color: Brand.info },
-  { label: 'STRONG', color: Brand.success },
-];
+import PasswordStrength, { MIN_PASSWORD, passwordProblem } from '../components/PasswordStrength';
 
 export default function ChangePasswordScreen() {
   const router = useRouter();
@@ -47,7 +29,8 @@ export default function ChangePasswordScreen() {
   const validate = () => {
     const e = {};
     if (!current) e.current = 'Enter your current password';
-    if (next.length < 6) e.next = 'New password must be at least 6 characters';
+    const pwError = passwordProblem(next, 'New password');
+    if (pwError) e.next = pwError;
     else if (next === current) e.next = 'New password must be different from the current one';
     if (!confirm) e.confirm = 'Re-enter the new password';
     else if (confirm !== next) e.confirm = "Passwords don't match";
@@ -95,8 +78,6 @@ export default function ChangePasswordScreen() {
     }
   };
 
-  const s = score(next);
-  const level = LEVELS[s];
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
@@ -139,7 +120,7 @@ export default function ChangePasswordScreen() {
               dense
               icon="key-outline"
               label="New password"
-              placeholder="At least 6 characters"
+              placeholder={`At least ${MIN_PASSWORD} characters`}
               secure
               autoCapitalize="none"
               autoComplete="new-password"
@@ -150,18 +131,9 @@ export default function ChangePasswordScreen() {
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => confirmRef.current?.focus()}
-              style={{ marginBottom: next && !errors.next ? 8 : 12 }}
+              style={{ marginBottom: 8 }}
             />
-            {next && !errors.next ? (
-              <View style={styles.meterRow}>
-                <View style={styles.meterBars}>
-                  {[1, 2, 3, 4].map((i) => (
-                    <View key={i} style={[styles.meterBar, { backgroundColor: i <= s ? level.color : Brand.border }]} />
-                  ))}
-                </View>
-                <Text style={[styles.meterLabel, { color: level.color }]}>{level.label}</Text>
-              </View>
-            ) : null}
+            <PasswordStrength password={next} style={{ marginLeft: 2 }} />
             <AuthInput
               ref={confirmRef}
               dense
@@ -181,10 +153,6 @@ export default function ChangePasswordScreen() {
             />
           </View>
 
-          <View style={styles.tips}>
-            <Ionicons name="bulb-outline" size={15} color={Brand.primary} />
-            <Text style={styles.tipsText}>Use 8+ characters with upper & lower case, a number and a symbol.</Text>
-          </View>
         </ScrollView>
 
         {/* Fixed button */}
@@ -221,12 +189,6 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 22, padding: 14, borderWidth: 1, borderColor: LINE },
   divider: { height: 1, backgroundColor: LINE, marginBottom: 12, marginTop: 2 },
-  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, marginLeft: 2 },
-  meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
-  meterBar: { flex: 1, height: 4, borderRadius: 2 },
-  meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
-  tips: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(124,108,230,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, marginTop: 12 },
-  tipsText: { flex: 1, color: MUTED, fontSize: 12.5, lineHeight: 17 },
   footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
   saveBtn: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 14, elevation: 6 },
   saveInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 18 },

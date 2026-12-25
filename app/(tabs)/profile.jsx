@@ -17,6 +17,7 @@ import { getMyRank } from '../../lib/leaderboard';
 import { useMyRegistrations } from '../../lib/registrations';
 import { useMyTeams } from '../../lib/teams';
 import { appAlert } from '../../lib/dialog';
+import { SUPPORT_EMAIL, supportMailto } from '../../constants/support';
 
 // Profile palette (soft, like Home).
 const C = {
@@ -84,9 +85,14 @@ const ProfileScreen = () => {
   };
 
   const handleHelpPress = async () => {
-    const url = 'mailto:support@heckfest.app?subject=HeckFest App Support Request';
-    if (await Linking.canOpenURL(url)) await Linking.openURL(url);
-    else appAlert('Cannot Open Email', 'Please send an email to support@heckfest.app for assistance.');
+    // Opens the mail app with the support address filled in. (canOpenURL is unreliable for
+    // mailto: on newer Android, so just try to open it.)
+    const url = supportMailto('Festangan App Support Request', `\n\n---\nAccount: ${user?.email || user?.instituteId || ''}`);
+    try {
+      await Linking.openURL(url);
+    } catch {
+      appAlert('Cannot open email', `Please send an email to ${SUPPORT_EMAIL} for help.`, undefined, { type: 'info' });
+    }
   };
 
   if (loading) {

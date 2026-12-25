@@ -9,13 +9,14 @@
 // dashboard carousel automatically when they end (and the flag is cleared here as well).
 // Ended events show "Publish Results" to award certificates and points.
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import EventCrewSheet from '../components/EventCrewSheet';
-import FilterTabs from '../components/FilterTabs';
+import TextTabs from '../components/TextTabs';
 import ManageEventCard from '../components/ManageEventCard';
 import RaiseLimitSheet from '../components/RaiseLimitSheet';
 import { Brand, Shadow } from '../constants/brand';
@@ -30,6 +31,10 @@ import { appAlert } from '../lib/dialog';
 import { hasCount, hasLimit, startRegisteredCount } from '../lib/capacity';
 import { useMyCrewEvents } from '../lib/eventCrew';
 import { exportEventParticipants } from '../lib/participants';
+
+const INK = '#1F1A3D';
+const MUTED = '#6B6785';
+const LINE = '#E9E5F5';
 
 export default function ManageEventsScreen() {
   const { user } = useAuth();
@@ -215,7 +220,7 @@ export default function ManageEventsScreen() {
     { value: 'active', label: 'Active', count: lists.active.length },
     { value: 'results', label: 'Needs results', count: lists.results.length, tone: 'alert' },
     { value: 'pending', label: 'Pending', count: lists.pending.length, tone: 'alert' },
-    ...(isApprover ? [{ value: 'featured', label: 'Featured', icon: 'star-outline', count: lists.featured.length }] : []),
+    ...(isApprover ? [{ value: 'featured', label: 'Featured', count: lists.featured.length }] : []),
     { value: 'completed', label: 'Completed', count: lists.completed.length },
     { value: 'all', label: 'All', count: lists.all.length },
   ];
@@ -229,21 +234,32 @@ export default function ManageEventsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      <View style={styles.header}>
-        <Text style={styles.headerSub}>
-          {sys ? 'All events on the platform' : orgAdmin ? `All events of ${user?.orgName || 'your organisation'}`
-            : creator ? (crewEvents.length ? 'Events you created or help run' : 'Events you have created') : 'Events you help run as a teacher / event co-ordinator'}
-        </Text>
-        <FilterTabs style={{ marginTop: 10 }} value={filter} onChange={setFilter} options={tabs} />
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* No header bar: compact top row + text filters instead. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={styles.head}>
+        <View style={styles.topRow}>
+          <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+            <Ionicons name="arrow-back" size={20} color={INK} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} numberOfLines={1}>Manage Events</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {sys ? 'All events on the platform' : orgAdmin ? `All events · ${user?.orgName || 'your organisation'}`
+                : creator ? (crewEvents.length ? 'Events you created or help run' : 'Events you created') : 'Events you help run'}
+            </Text>
+          </View>
+        </View>
+        <TextTabs style={styles.tabs} contentStyle={{ paddingHorizontal: 2 }} value={filter} onChange={setFilter} options={tabs} />
       </View>
       <FlatList
         data={lists[filter]}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
-        contentContainerStyle={{ padding: 16, paddingBottom: 96, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: creator ? 92 : 24, flexGrow: 1 }}
         ListEmptyComponent={
-          <View style={styles.centered}>
+          <View style={styles.listEmpty}>
             <View style={styles.emptyIcon}><Ionicons name="calendar-clear-outline" size={30} color={Brand.primary} /></View>
             <Text style={styles.emptyText}>{EMPTY[filter]}</Text>
           </View>
@@ -251,8 +267,10 @@ export default function ManageEventsScreen() {
       />
       {creator && (
         <TouchableOpacity style={styles.fab} onPress={() => router.push('/organizeEvent')} activeOpacity={0.85}>
-          <Ionicons name="add" size={22} color="#fff" />
-          <Text style={styles.fabText}>New Event</Text>
+          <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
+            <Ionicons name="add" size={20} color="#fff" />
+            <Text style={styles.fabText}>New Event</Text>
+          </LinearGradient>
         </TouchableOpacity>
       )}
       {crewFor && <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} />}
@@ -262,12 +280,22 @@ export default function ManageEventsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
-  header: { backgroundColor: Brand.surface, paddingTop: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: Brand.border },
-  headerSub: { fontSize: 13, color: Brand.textSubtle, paddingHorizontal: 16 },
-  emptyIcon: { width: 70, height: 70, borderRadius: 35, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 14, textAlign: 'center' },
-  fab: { position: 'absolute', right: 20, bottom: 24, flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primary, paddingHorizontal: 18, height: 52, borderRadius: 26, ...Shadow.lg, shadowColor: Brand.primary },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#F1ECFB' },
+  listEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  // Top row + text filters
+  head: { paddingHorizontal: 20, paddingTop: 8, borderBottomWidth: 1, borderBottomColor: LINE },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+  tabs: { marginTop: 12 },
+  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(124,108,230,0.10)', alignItems: 'center', justifyContent: 'center' },
+  emptyText: { fontSize: 14, color: MUTED, marginTop: 12, textAlign: 'center' },
+  fab: { position: 'absolute', right: 20, bottom: 24, borderRadius: 26, ...Shadow.lg, shadowColor: Brand.primary },
+  fabInner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, height: 50, borderRadius: 25 },
   fabText: { color: '#fff', fontWeight: '700', fontSize: 15, marginLeft: 6 },
 });

@@ -6,14 +6,19 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Brand, DeepGradient, Radius, Shadow } from '../constants/brand';
+import { Brand, DeepGradient, Radius } from '../constants/brand';
 import { certificateMeta, formatDate, toDate } from '../constants/rewards';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { downloadCertificatePdf, openSavedPdf, shareCertificatePdf } from '../lib/certificatePdf';
 import CertificateTemplateView from '../components/CertificateTemplateView';
+import TextTabs from '../components/TextTabs';
 import { loadTemplate, valuesForCertificate } from '../lib/certificateTemplates';
 import { appAlert } from '../lib/dialog';
+
+const INK = '#1F1A3D';
+const MUTED = '#6B6785';
+const LINE = '#E9E5F5';
 
 // On-screen certificate preview (mirrors the PDF design).
 function CertificatePreview({ cert }) {
@@ -74,6 +79,7 @@ export default function MyCertificatesScreen() {
   const [certificates, setCertificates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
+  const [filter, setFilter] = useState('all'); // all | winner | participation
   // 'download' | 'share' while a PDF is being made
   const [busy, setBusy] = useState(null);
   const sharing = !!busy;
@@ -131,25 +137,32 @@ export default function MyCertificatesScreen() {
   };
 
   if (loading && user) {
-    return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
+    return <View style={[styles.centered, { backgroundColor: '#F1ECFB' }]}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
 
   const wins = certificates.filter((c) => c.position).length;
   const points = certificates.reduce((s, c) => s + (c.points || 0), 0);
+  const shown = filter === 'winner' ? certificates.filter((c) => c.position)
+    : filter === 'participation' ? certificates.filter((c) => !c.position)
+      : certificates;
 
   const renderItem = ({ item }) => {
     const m = certificateMeta(item);
     return (
       <TouchableOpacity style={styles.card} onPress={() => setSelected(item)} activeOpacity={0.85}>
         <View style={[styles.medalBox, { backgroundColor: m.bg }]}>
-          <Text style={{ fontSize: 26 }}>{m.medal}</Text>
+          <Text style={{ fontSize: 22 }}>{m.medal}</Text>
         </View>
-        <View style={{ flex: 1, marginLeft: 14 }}>
-          <Text style={[styles.kind, { color: m.color }]}>{item.position ? m.label.toUpperCase() : 'PARTICIPATION'}</Text>
+        <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={styles.eventName} numberOfLines={1}>{item.eventName}</Text>
-          <Text style={styles.date}>Issued {formatDate(item.issuedAt || item.eventEndDate)} · +{item.points || 0} pts</Text>
+          <View style={styles.kindRow}>
+            <View style={[styles.kindPill, { backgroundColor: m.bg }]}>
+              <Text style={[styles.kind, { color: m.color }]}>{item.position ? m.label : 'Participation'}</Text>
+            </View>
+            <Text style={styles.date} numberOfLines={1}>+{item.points || 0} pts · {formatDate(item.issuedAt || item.eventEndDate)}</Text>
+          </View>
         </View>
-        <TouchableOpacity style={styles.shareBtn} onPress={() => handleDownload(item)} disabled={sharing}>
+        <TouchableOpacity style={styles.shareBtn} onPress={() => handleDownload(item)} disabled={sharing} hitSlop={6} accessibilityLabel={`Download certificate for ${item.eventName}`}>
           {busy === 'download' && !selected ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="download-outline" size={19} color={Brand.primary} />}
         </TouchableOpacity>
       </TouchableOpacity>
@@ -158,26 +171,49 @@ export default function MyCertificatesScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
       <FlatList
-        data={certificates}
+        data={shown}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
-        contentContainerStyle={{ padding: 16, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24, flexGrow: 1 }}
         ListHeaderComponent={certificates.length ? (
-          <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.summary}>
-            {[[certificates.length, 'Certificates'], [wins, 'Podium finishes'], [points, 'Points earned']].map(([v, l]) => (
-              <View key={l} style={{ flex: 1, alignItems: 'center' }}>
-                <Text style={styles.summaryNum}>{v}</Text>
-                <Text style={styles.summaryLabel}>{l}</Text>
-              </View>
-            ))}
-          </LinearGradient>
+          <View>
+            <LinearGradient colors={DeepGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.summary}>
+              {[[certificates.length, 'Certificates'], [wins, 'Podium finishes'], [points, 'Points']].map(([v, l], i) => (
+                <View key={l} style={[styles.summaryCell, i > 0 && styles.summaryDivider]}>
+                  <Text style={styles.summaryNum}>{v}</Text>
+                  <Text style={styles.summaryLabel}>{l}</Text>
+                </View>
+              ))}
+            </LinearGradient>
+            <TextTabs
+              style={styles.tabs}
+              contentStyle={{ paddingHorizontal: 2 }}
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All', count: certificates.length },
+                { value: 'winner', label: 'Winner', count: wins },
+                { value: 'participation', label: 'Participation', count: certificates.length - wins },
+              ]}
+            />
+          </View>
         ) : null}
         ListEmptyComponent={
           <View style={styles.centered}>
-            <View style={styles.emptyIcon}><Ionicons name="ribbon-outline" size={34} color={Brand.primary} /></View>
-            <Text style={styles.emptyTitle}>No certificates yet</Text>
-            <Text style={styles.emptyText}>Join events — once an event ends and results are published, your participation or winner certificate appears here.</Text>
+            <View style={styles.emptyIcon}><Ionicons name="ribbon-outline" size={30} color={Brand.primary} /></View>
+            {certificates.length ? (
+              <>
+                <Text style={styles.emptyTitle}>{filter === 'winner' ? 'No winner certificates yet' : 'No participation certificates'}</Text>
+                <Text style={styles.emptyText}>{filter === 'winner' ? 'Finish 1st, 2nd or 3rd in an event to earn one.' : 'Every certificate you have is a winner certificate.'}</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.emptyTitle}>No certificates yet</Text>
+                <Text style={styles.emptyText}>Join events. When an event ends and its results are published, your certificate appears here.</Text>
+              </>
+            )}
           </View>
         }
       />
@@ -217,20 +253,25 @@ export default function MyCertificatesScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: Brand.canvas },
-  summary: { flexDirection: 'row', borderRadius: Radius.xl, paddingVertical: 18, marginBottom: 16 },
-  summaryNum: { color: '#fff', fontSize: 24, fontWeight: '800' },
-  summaryLabel: { color: Brand.heroTextMuted, fontSize: 12, marginTop: 2, fontWeight: '600' },
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  medalBox: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  kind: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.8 },
-  eventName: { fontSize: 16, fontWeight: '700', color: Brand.text, marginTop: 2 },
-  date: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 3 },
-  shareBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
-  emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontSize: 18, fontWeight: '800', color: Brand.text, marginTop: 16 },
-  emptyText: { fontSize: 14.5, color: Brand.textMuted, marginTop: 6, textAlign: 'center', lineHeight: 21 },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  summary: { flexDirection: 'row', borderRadius: 18, paddingVertical: 12 },
+  summaryCell: { flex: 1, alignItems: 'center' },
+  summaryDivider: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.18)' },
+  summaryNum: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  summaryLabel: { color: Brand.heroTextMuted, fontSize: 11.5, marginTop: 1, fontWeight: '600' },
+  tabs: { marginTop: 14, marginBottom: 10 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 8, borderWidth: 1, borderColor: LINE },
+  medalBox: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  eventName: { fontSize: 15, fontWeight: '800', color: INK, letterSpacing: -0.2 },
+  kindRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  kindPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: Radius.pill, marginRight: 6 },
+  kind: { fontSize: 11, fontWeight: '800' },
+  date: { flex: 1, fontSize: 12, color: MUTED },
+  shareBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(124,108,230,0.10)', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
+  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(124,108,230,0.10)', alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: INK, marginTop: 12 },
+  emptyText: { fontSize: 13.5, color: MUTED, marginTop: 4, textAlign: 'center', lineHeight: 19 },
   backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.75)', justifyContent: 'center', paddingHorizontal: 16 },
   certOuter: { backgroundColor: '#fff', borderRadius: 8, borderWidth: 3, borderColor: '#1E1B4B', padding: 6 },
   certInner: { borderWidth: 1, borderColor: Brand.primaryBorder, alignItems: 'center', paddingVertical: 22, paddingHorizontal: 16 },

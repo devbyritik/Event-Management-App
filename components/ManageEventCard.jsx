@@ -194,9 +194,9 @@ export default function ManageEventCard({
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.xl, marginBottom: 14, borderWidth: 1, borderColor: Brand.border, overflow: 'hidden', ...Shadow.sm },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 20, marginBottom: 12, borderWidth: 1, borderColor: '#E9E5F5', overflow: 'hidden', ...Shadow.sm },
   // Poster banner (image in normal layout; badges / text float over it)
-  banner: { height: 150, backgroundColor: Brand.heroAlt },
+  banner: { height: 132, backgroundColor: Brand.heroAlt },
   bannerImage: { width: '100%', height: '100%' },
   bannerShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   bannerTop: { position: 'absolute', top: 10, left: 10, right: 10, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
@@ -213,15 +213,15 @@ const styles = StyleSheet.create({
   typeTag: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: Radius.pill, backgroundColor: 'rgba(255,255,255,0.22)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
   typeTagText: { fontSize: 9.5, fontWeight: '800', color: '#fff', letterSpacing: 0.6 },
   // Details
-  info: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8 },
-  infoRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  info: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4 },
   infoIcon: { width: 26, height: 26, borderRadius: 8, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   infoText: { flex: 1, fontSize: 13, color: Brand.textMuted, fontWeight: '500' },
   infoAction: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill, backgroundColor: Brand.primarySoft, marginLeft: 8 },
   infoActionText: { fontSize: 12, fontWeight: '800', color: Brand.primary },
   resultsBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 11, borderRadius: Radius.md, marginHorizontal: 14, marginTop: 2, marginBottom: 6 },
   resultsBtnText: { color: '#fff', fontWeight: '700', marginLeft: 6, fontSize: 14.5 },
-  actionBar: { flexDirection: 'row', gap: 6, padding: 14, paddingTop: 6 },
+  actionBar: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingBottom: 12, paddingTop: 6 },
   action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 9, borderRadius: Radius.md },
   actionText: { fontSize: 11.5, fontWeight: '700', color: Brand.primary },
 });

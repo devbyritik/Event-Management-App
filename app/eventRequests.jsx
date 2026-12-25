@@ -6,12 +6,13 @@
 //  - System Admin: review requests from external users (no organisation).
 // Reviewers can turn a request into an event (opens the pre-filled form) or reject it with a note.
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import ChipSelect from '../components/ChipSelect';
+import TextTabs from '../components/TextTabs';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { formatDateTime, toDate } from '../constants/rewards';
 import { canReviewRequests, isHead, isOrgAdmin, isSysAdmin, normalizeRole } from '../constants/roles';
@@ -22,10 +23,14 @@ import { hasGeo, openInMaps } from '../lib/places';
 import { teamSizeLabel } from '../lib/teams';
 import { allowsMultipleActivities, eventActivities } from '../constants/eventMeta';
 
+const INK = '#1F1A3D';
+const MUTED = '#6B6785';
+const LINE = '#E9E5F5';
+
 const STATUS = {
-  pending: { label: 'PENDING', color: Brand.warning, bg: Brand.warningSoft, icon: 'time-outline' },
-  accepted: { label: 'EVENT CREATED', color: Brand.success, bg: Brand.successSoft, icon: 'checkmark-circle-outline' },
-  rejected: { label: 'REJECTED', color: Brand.error, bg: Brand.errorBg, icon: 'close-circle-outline' },
+  pending: { label: 'Pending', color: Brand.warning, bg: Brand.warningSoft, icon: 'time-outline' },
+  accepted: { label: 'Event created', color: Brand.success, bg: Brand.successSoft, icon: 'checkmark-circle-outline' },
+  rejected: { label: 'Rejected', color: Brand.error, bg: Brand.errorBg, icon: 'close-circle-outline' },
 };
 
 function StatusPill({ status }) {
@@ -123,24 +128,24 @@ export default function EventRequestsScreen() {
       <View style={styles.card}>
         <TouchableOpacity activeOpacity={0.8} onPress={() => setExpanded(open ? null : item.id)}>
           <View style={styles.cardTop}>
+            <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
             <StatusPill status={item.status} />
-            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={Brand.placeholder} />
+            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={17} color={Brand.placeholder} style={{ marginLeft: 6 }} />
           </View>
-          <Text style={styles.cardTitle}>{item.title}</Text>
-          {item.tagline ? <Text style={styles.tagline}>{item.tagline}</Text> : null}
+          {item.tagline ? <Text style={styles.tagline} numberOfLines={open ? undefined : 1}>{item.tagline}</Text> : null}
           <View style={styles.metaRow}>
             <Ionicons name="calendar-outline" size={13} color={Brand.textSubtle} />
-            <Text style={styles.meta}>{formatDateTime(item.startDate)}</Text>
+            <Text style={styles.meta} numberOfLines={1}>{formatDateTime(item.startDate)}</Text>
           </View>
           {reviewer ? (
             <View style={styles.metaRow}>
               <Ionicons name="person-outline" size={13} color={Brand.textSubtle} />
-              <Text style={styles.meta}>{item.requesterName}{item.requesterInstituteId ? ` · ${item.requesterInstituteId}` : ''} · {item.department || item.orgName || 'External user'}</Text>
+              <Text style={styles.meta} numberOfLines={1}>{item.requesterName}{item.requesterInstituteId ? ` · ${item.requesterInstituteId}` : ''} · {item.department || item.orgName || 'External user'}</Text>
             </View>
           ) : (
             <View style={styles.metaRow}>
               <Ionicons name="school-outline" size={13} color={Brand.textSubtle} />
-              <Text style={styles.meta}>{item.orgId ? `Sent to Head of ${item.department} · ${item.orgName}` : 'Sent to the platform admins'}</Text>
+              <Text style={styles.meta} numberOfLines={1}>{item.orgId ? `Sent to Head of ${item.department} · ${item.orgName}` : 'Sent to the platform admins'}</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -221,30 +226,40 @@ export default function EventRequestsScreen() {
   };
 
   if (loading && user && !headWithoutDept) {
-    return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
+    return <View style={[styles.centered, { backgroundColor: '#F1ECFB' }]}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>{reviewer ? 'Review Requests' : 'My Event Requests'}</Text>
-        <Text style={styles.headerSub}>
-          {reviewer
-            ? sys ? 'Requests from external users (not in any organisation)'
-              : isOrgAdmin(role) ? `Requests from all departments of ${user?.orgName || 'your organisation'}`
-                : `Requests from ${user?.department || 'your department'} · ${user?.orgName || ''}`
-            : 'Ideas you have pitched to your Department Head'}
-        </Text>
-        <ChipSelect
-          size="sm"
-          style={{ marginTop: 12 }}
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      {/* No header bar: compact top row + text filters instead. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={styles.head}>
+        <View style={styles.topRow}>
+          <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
+            <Ionicons name="arrow-back" size={20} color={INK} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} numberOfLines={1}>{reviewer ? 'Review Requests' : 'My Event Requests'}</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {reviewer
+                ? sys ? 'From users without an organisation'
+                  : isOrgAdmin(role) ? `All departments · ${user?.orgName || 'your organisation'}`
+                    : `${user?.department || 'Your department'}${user?.orgName ? ` · ${user.orgName}` : ''}`
+                : 'Ideas pitched to your Department Head'}
+            </Text>
+          </View>
+        </View>
+        <TextTabs
+          style={styles.tabs}
+          contentStyle={{ paddingHorizontal: 2 }}
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'pending', label: `Pending (${counts.pending})` },
-            { value: 'accepted', label: `Accepted (${counts.accepted})` },
-            { value: 'rejected', label: `Rejected (${counts.rejected})` },
-            { value: 'all', label: `All (${counts.all})` },
+            { value: 'pending', label: 'Pending', count: counts.pending, tone: reviewer ? 'alert' : undefined },
+            { value: 'accepted', label: 'Accepted', count: counts.accepted },
+            { value: 'rejected', label: 'Rejected', count: counts.rejected },
+            { value: 'all', label: 'All', count: counts.all },
           ]}
         />
       </View>
@@ -259,11 +274,12 @@ export default function EventRequestsScreen() {
           data={visible}
           keyExtractor={(i) => i.id}
           renderItem={renderItem}
-          contentContainerStyle={{ padding: 16, paddingBottom: 100, flexGrow: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: reviewer ? 24 : 96, flexGrow: 1 }}
           ListEmptyComponent={
             <View style={styles.centered}>
               <View style={styles.emptyIcon}><Ionicons name="file-tray-outline" size={32} color={Brand.primary} /></View>
-              <Text style={styles.emptyText}>{reviewer ? 'Nothing here right now.' : "You haven't raised any requests yet."}</Text>
+              <Text style={styles.emptyTitle}>{filter === 'all' ? 'No requests yet' : `No ${filter} requests`}</Text>
+              <Text style={styles.emptyText}>{reviewer ? 'New requests will show up here.' : myOrg ? 'Tap New Request to pitch an event idea.' : 'Join an organisation to pitch event ideas.'}</Text>
             </View>
           }
         />
@@ -275,8 +291,10 @@ export default function EventRequestsScreen() {
           onPress={() => router.push(myOrg ? '/organizeEvent' : '/joinOrganization')}
           activeOpacity={0.85}
         >
-          <Ionicons name={myOrg ? 'add' : 'business-outline'} size={22} color={Brand.onPrimary} />
-          <Text style={styles.fabText}>{myOrg ? 'New Request' : 'Join organisation to request'}</Text>
+          <LinearGradient colors={['#7B5CFA', '#5B3FD9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fabInner}>
+            <Ionicons name={myOrg ? 'add' : 'business-outline'} size={20} color="#fff" />
+            <Text style={styles.fabText}>{myOrg ? 'New Request' : 'Join organisation to request'}</Text>
+          </LinearGradient>
         </TouchableOpacity>
       )}
 
@@ -310,20 +328,28 @@ export default function EventRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Brand.canvas },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
-  header: { backgroundColor: Brand.surface, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: Brand.border },
-  headerTitle: { fontSize: 22, fontWeight: '800', color: Brand.text, letterSpacing: -0.3 },
-  headerSub: { fontSize: 13.5, color: Brand.textSubtle, marginTop: 2 },
-  card: { backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  pill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill },
-  pillText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6, marginLeft: 4 },
-  cardTitle: { fontSize: 17, fontWeight: '800', color: Brand.text },
-  tagline: { fontSize: 13.5, color: Brand.textMuted, marginTop: 2 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  meta: { fontSize: 12.5, color: Brand.textSubtle, marginLeft: 6, flex: 1 },
-  details: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: Brand.border },
+  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  // Top row + text filters
+  head: { paddingHorizontal: 20, paddingTop: 8, borderBottomWidth: 1, borderBottomColor: LINE },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  backRound: {
+    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#E6E1F7',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: INK, letterSpacing: -0.5 },
+  subtitle: { fontSize: 13, color: MUTED, marginTop: 1 },
+  tabs: { marginTop: 12 },
+  // Request card
+  card: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: LINE },
+  cardTop: { flexDirection: 'row', alignItems: 'center' },
+  pill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill, marginLeft: 8 },
+  pillText: { fontSize: 11, fontWeight: '800', marginLeft: 4 },
+  cardTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: INK, letterSpacing: -0.2 },
+  tagline: { fontSize: 13, color: MUTED, marginTop: 3 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 5 },
+  meta: { fontSize: 12.5, color: MUTED, marginLeft: 6, flex: 1 },
+  details: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: LINE },
   description: { fontSize: 14, color: Brand.textMuted, lineHeight: 20 },
   detailGrid: { marginTop: 10 },
   detail: { fontSize: 13.5, color: Brand.text, marginTop: 4 },
@@ -333,17 +359,19 @@ const styles = StyleSheet.create({
   noteText: { fontSize: 13.5, color: Brand.text, marginTop: 2 },
   linkRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
   linkText: { color: Brand.primary, fontWeight: '700', marginLeft: 6, fontSize: 13.5 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 14, gap: 10 },
-  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, borderRadius: Radius.md, minWidth: 100 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12, gap: 8 },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, minWidth: 96 },
   btnText: { fontWeight: '700', fontSize: 14, marginLeft: 4 },
   btnPrimary: { backgroundColor: Brand.primary },
   btnDanger: { backgroundColor: Brand.error },
   btnGhost: { backgroundColor: Brand.surfaceAlt },
   btnGhostDanger: { backgroundColor: Brand.errorBg, borderWidth: 1, borderColor: Brand.errorSoft },
-  emptyIcon: { width: 70, height: 70, borderRadius: 35, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 14, textAlign: 'center' },
-  fab: { position: 'absolute', right: 20, bottom: 24, flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.primary, paddingHorizontal: 18, height: 52, borderRadius: 26, ...Shadow.lg, shadowColor: Brand.primary },
-  fabText: { color: Brand.onPrimary, fontWeight: '700', fontSize: 15, marginLeft: 6 },
+  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(124,108,230,0.10)', alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: INK, marginTop: 12 },
+  emptyText: { fontSize: 13.5, color: MUTED, marginTop: 4, textAlign: 'center' },
+  fab: { position: 'absolute', right: 20, bottom: 24, borderRadius: 26, ...Shadow.lg, shadowColor: Brand.primary },
+  fabInner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, height: 50, borderRadius: 25 },
+  fabText: { color: '#fff', fontWeight: '700', fontSize: 15, marginLeft: 6 },
   backdrop: { flex: 1, backgroundColor: Brand.overlay, justifyContent: 'center', padding: 24 },
   dialog: { backgroundColor: Brand.surface, borderRadius: Radius.xl, padding: 20 },
   dialogTitle: { fontSize: 19, fontWeight: '800', color: Brand.text },

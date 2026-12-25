@@ -15,40 +15,7 @@ import { auth, db } from '../../firebaseConfig';
 import { normalizeIndianMobile } from '../../utils/phone';
 import { emailProblem, normalizeEmail } from '../../lib/emailIndex';
 import { nameSearchFields } from '../../lib/userSearch';
-
-// 0-4 score used for the strength meter
-const passwordScore = (pw) => {
-  if (!pw) return 0;
-  let score = 0;
-  if (pw.length >= 8) score++;
-  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
-  if (/\d/.test(pw)) score++;
-  if (/[^A-Za-z0-9]/.test(pw)) score++;
-  return pw.length < 6 ? Math.min(score, 1) : Math.max(score, 1);
-};
-const STRENGTH = [
-  { label: '',       color: Brand.border },
-  { label: 'WEAK',   color: Brand.error },
-  { label: 'FAIR',   color: Brand.warning },
-  { label: 'GOOD',   color: Brand.info },
-  { label: 'STRONG', color: Brand.success },
-];
-
-const StrengthMeter = ({ password }) => {
-  if (!password) return null;
-  const score = passwordScore(password);
-  const { label, color } = STRENGTH[score];
-  return (
-    <View style={styles.meterRow}>
-      <View style={styles.meterBars}>
-        {[1, 2, 3, 4].map((i) => (
-          <View key={i} style={[styles.meterBar, { backgroundColor: i <= score ? color : Brand.border }]} />
-        ))}
-      </View>
-      <Text style={[styles.meterLabel, { color }]}>{label}</Text>
-    </View>
-  );
-};
+import PasswordStrength, { MIN_PASSWORD, passwordProblem } from '../../components/PasswordStrength';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -84,7 +51,8 @@ export default function SignUpScreen() {
     if (!normalizeIndianMobile(phoneNumber)) next.phoneNumber = 'Enter a valid 10-digit mobile number';
     if (!org.chosen) next.org = 'Choose your organisation, or pick "Other"';
     else if (org.orgId && !department) next.department = 'Choose your department';
-    if (password.length < 6) next.password = 'Password must be at least 6 characters';
+    const pwError = passwordProblem(password);
+    if (pwError) next.password = pwError;
     if (!confirmPassword) next.confirmPassword = 'Re-enter your password';
     else if (password !== confirmPassword) next.confirmPassword = "Passwords don't match";
     setErrors(next);
@@ -131,7 +99,7 @@ export default function SignUpScreen() {
       } else if (error.code === 'auth/network-request-failed') {
         setFormError('No internet connection. Check your network and try again.');
       } else if (error.code === 'auth/weak-password') {
-        setErrors({ password: 'Password is too weak. Use at least 6 characters.' });
+        setErrors({ password: `Password is too weak. Use at least ${MIN_PASSWORD} characters.` });
       } else {
         // Never show Firebase's raw error text to the user.
         setFormError('We couldn\'t create your account right now. Please check your details and try again.');
@@ -249,7 +217,7 @@ export default function SignUpScreen() {
         ref={passwordRef}
         label="Password"
         icon="lock-closed-outline"
-        placeholder="At least 6 characters"
+        placeholder={`At least ${MIN_PASSWORD} characters`}
         secure
         autoCapitalize="none"
         autoComplete="new-password"
@@ -261,9 +229,9 @@ export default function SignUpScreen() {
         onSubmitEditing={() => confirmRef.current?.focus()}
         submitBehavior="submit"
         error={errors.password}
-        style={{ marginBottom: password && !errors.password ? 8 : 12 }}
+        style={{ marginBottom: 8 }}
       />
-      {!errors.password ? <StrengthMeter password={password} /> : null}
+      <PasswordStrength password={password} style={{ marginLeft: 2 }} />
       <AuthInput
         dense
         ref={confirmRef}
@@ -299,10 +267,6 @@ const styles = StyleSheet.create({
   deptLabel: { fontSize: 13, fontWeight: '600', color: Brand.text, marginBottom: 10 },
   deptHint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: -6, lineHeight: 18 },
   deptError: { color: Brand.error, fontSize: 12.5, marginTop: 8, marginLeft: 2 },
-  meterRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, marginLeft: 2 },
-  meterBars: { flexDirection: 'row', flex: 1, gap: 4 },
-  meterBar: { flex: 1, height: 4, borderRadius: 2 },
-  meterLabel: { fontSize: 11, fontWeight: '700', marginLeft: 12, minWidth: 48, textAlign: 'right', letterSpacing: 1.2 },
   formError: {
     backgroundColor: Brand.errorBg,
     borderRadius: 12,

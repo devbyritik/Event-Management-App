@@ -16,6 +16,7 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { useOrganization, useOrganizations } from '../lib/organizations';
 import { appAlert } from '../lib/dialog';
+import { SUPPORT_EMAIL, supportMailto } from '../constants/support';
 
 const PERKS = [
   { icon: 'paper-plane-outline', text: 'Request events from your Department Head' },
@@ -146,8 +147,8 @@ export default function JoinOrganizationScreen() {
           <Ionicons name="help-circle-outline" size={18} color={Brand.textSubtle} />
           <Text style={styles.notListedText}>
             Not in the list? Your organisation has not been registered yet. Ask your college / company to contact{' '}
-            <Text style={styles.link} onPress={() => Linking.openURL('mailto:support@heckfest.app?subject=Register our organisation on HeckFest')}>
-              support@heckfest.app
+            <Text style={styles.link} onPress={() => Linking.openURL(supportMailto('Register our organisation on Festangan')).catch(() => {})}>
+              {SUPPORT_EMAIL}
             </Text>
             {' '}— until then you can keep joining public events as an external user.
           </Text>
