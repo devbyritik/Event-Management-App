@@ -44,25 +44,28 @@ function CertificatePreview({ cert }) {
   );
 }
 
-// Shows the event's custom design (if it has one) with this person's details,
-// otherwise the built-in design.
+// Shows the event's certificate design with this person's details.
 function CertificateViewer({ cert }) {
   const { width } = useWindowDimensions();
-  const [state, setState] = useState({ id: null, template: null, failed: false });
+  const [state, setState] = useState({ id: null, template: null, failed: false, missing: false });
 
   useEffect(() => {
     if (!cert.templateId) return undefined;
     let alive = true;
     loadTemplate(cert.templateId)
-      .then((t) => alive && setState({ id: cert.id, template: t, failed: false }))
+      .then((t) => alive && setState({ id: cert.id, template: t, failed: false, missing: false }))
       .catch((e) => {
         console.warn('Certificate design unavailable:', e?.message || e);
-        if (alive) setState({ id: cert.id, template: null, failed: true });
+        if (alive) setState({ id: cert.id, template: null, failed: true, missing: !!e?.missing });
       });
     return () => { alive = false; };
   }, [cert.id, cert.templateId]);
 
-  if (!cert.templateId || (state.id === cert.id && state.failed)) return <CertificatePreview cert={cert} />;
+  // The built-in look is only for old certificates issued without a design (or whose design is gone).
+  if (!cert.templateId || (state.id === cert.id && state.missing)) return <CertificatePreview cert={cert} />;
+  if (state.id === cert.id && state.failed) {
+    return <View style={styles.viewerLoading}><Ionicons name="cloud-offline-outline" size={28} color="#fff" /><Text style={styles.viewerLoadingText}>Could not load the certificate. Check your connection and open it again.</Text></View>;
+  }
   if (state.id !== cert.id || !state.template) {
     return <View style={styles.viewerLoading}><ActivityIndicator color="#fff" /><Text style={styles.viewerLoadingText}>Loading certificate…</Text></View>;
   }
@@ -79,7 +82,7 @@ export default function MyCertificatesScreen() {
   const [certificates, setCertificates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
-  const [filter, setFilter] = useState('all'); // all | winner | participation
+  const [filter, setFilter] = useState('all'); // all | winner | participation | coordinator
   // 'download' | 'share' while a PDF is being made
   const [busy, setBusy] = useState(null);
   const sharing = !!busy;
@@ -141,10 +144,12 @@ export default function MyCertificatesScreen() {
   }
 
   const wins = certificates.filter((c) => c.position).length;
+  const coordinated = certificates.filter((c) => c.type === 'coordinator').length;
   const points = certificates.reduce((s, c) => s + (c.points || 0), 0);
   const shown = filter === 'winner' ? certificates.filter((c) => c.position)
-    : filter === 'participation' ? certificates.filter((c) => !c.position)
-      : certificates;
+    : filter === 'participation' ? certificates.filter((c) => !c.position && c.type !== 'coordinator')
+      : filter === 'coordinator' ? certificates.filter((c) => c.type === 'coordinator')
+        : certificates;
 
   const renderItem = ({ item }) => {
     const m = certificateMeta(item);
@@ -157,9 +162,9 @@ export default function MyCertificatesScreen() {
           <Text style={styles.eventName} numberOfLines={1}>{item.eventName}</Text>
           <View style={styles.kindRow}>
             <View style={[styles.kindPill, { backgroundColor: m.bg }]}>
-              <Text style={[styles.kind, { color: m.color }]}>{item.position ? m.label : 'Participation'}</Text>
+              <Text style={[styles.kind, { color: m.color }]}>{item.position || item.type === 'coordinator' ? m.label : 'Participation'}</Text>
             </View>
-            <Text style={styles.date} numberOfLines={1}>+{item.points || 0} pts · {formatDate(item.issuedAt || item.eventEndDate)}</Text>
+            <Text style={styles.date} numberOfLines={1}>{item.type === 'coordinator' ? '' : `+${item.points || 0} pts · `}{formatDate(item.issuedAt || item.eventEndDate)}</Text>
           </View>
         </View>
         <TouchableOpacity style={styles.shareBtn} onPress={() => handleDownload(item)} disabled={sharing} hitSlop={6} accessibilityLabel={`Download certificate for ${item.eventName}`}>
@@ -195,7 +200,8 @@ export default function MyCertificatesScreen() {
               options={[
                 { value: 'all', label: 'All', count: certificates.length },
                 { value: 'winner', label: 'Winner', count: wins },
-                { value: 'participation', label: 'Participation', count: certificates.length - wins },
+                { value: 'participation', label: 'Participation', count: certificates.length - wins - coordinated },
+                ...(coordinated ? [{ value: 'coordinator', label: 'Co-ordinator', count: coordinated }] : []),
               ]}
             />
           </View>

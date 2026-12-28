@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
-import { POSITION_META, certificateId, formatDateTime, toDate, winnersAt } from '../../constants/rewards';
+import { POSITION_META, certificateId, coordinatorCertificateId, formatDateTime, toDate, winnersAt } from '../../constants/rewards';
 import { allowsMultipleActivities, chosenActivities, eventActivities, visibilityLabel, visibilityOf } from '../../constants/eventMeta';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import EventHero from '../../components/EventHero';
@@ -16,6 +16,7 @@ import useNow from '../../hooks/useNow';
 import { hasEventEnded } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
+import { crewAmong, isEventCrew } from '../../lib/eventCrew';
 import { entryRef } from '../../lib/registrations';
 import { hasLimit, isFull, saveRegistration, spotsLeft, spotsProblem } from '../../lib/capacity';
 import { isLegacyTeam, teamFit, teamSizeLabel, teamSizeOf, useMyTeams } from '../../lib/teams';
@@ -110,11 +111,12 @@ const EventDetailScreen = () => {
     return () => { alive = false; };
   }, [myRegId]);
 
-  // My certificate (every team member gets their own).
+  // My certificate (every team member and co-ordinator gets their own).
   useEffect(() => {
     if (!id || !uid) return;
-    getDoc(doc(db, 'certificates', certificateId(String(id), uid)))
-      .then((c) => setHasCertificate(c.exists()))
+    Promise.all([certificateId(String(id), uid), coordinatorCertificateId(String(id), uid)]
+      .map((c) => getDoc(doc(db, 'certificates', c))))
+      .then((found) => setHasCertificate(found.some((c) => c.exists())))
       .catch(() => setHasCertificate(false));
   }, [id, uid, event?.resultsPublished]);
 
@@ -126,6 +128,8 @@ const EventDetailScreen = () => {
   // Registration closes the moment the event starts (live events can't be joined).
   const registrationClosed = ended || started;
   const full = isFull(event);
+  // Teachers / co-ordinators run the event, so they can't take part in it (see lib/eventCrew.js).
+  const onCrew = isEventCrew(user, event);
 
   // --- REGISTRATION HANDLERS ---
   const offered = eventActivities(event);
@@ -138,7 +142,7 @@ const EventDetailScreen = () => {
   };
 
   const handleRegisterPress = () => {
-    if (registrationClosed || full) return;
+    if (registrationClosed || full || onCrew) return;
     if (offered.length > 1) {
       // Keep an earlier choice (e.g. they cancelled the team picker), dropping anything no longer offered.
       setActivityPick(chosenRef.current.filter((a) => offered.includes(a)));
@@ -204,6 +208,13 @@ const EventDetailScreen = () => {
         );
         return;
       }
+    }
+    const crewIds = crewAmong(event, team ? team.memberIds || [] : [user.uid]);
+    if (crewIds.length) {
+      setIsTeamModalVisible(false);
+      const names = crewIds.map((c) => (c === user.uid ? 'You' : (team?.members || []).find((m) => m.uid === c)?.name || 'A member'));
+      appAlert('Event team can\'t take part', `Teachers and co-ordinators of an event can't register for it. On this event's team: ${names.join(', ')}.${team && !crewIds.includes(user.uid) ? '\n\nRemove them from your team, then register again.' : ''}`, undefined, { type: 'warning' });
+      return;
     }
     const noRoom = team && isLegacyTeam(team) ? null : spotsProblem(event, team ? team.memberIds.length : 1);
     if (noRoom) {
@@ -292,7 +303,7 @@ const EventDetailScreen = () => {
     } catch (error) {
       if (error.problem) appAlert(error.problem.title, error.problem.message, undefined, { type: 'warning' });
       else appAlert('Could not register', error.code === 'permission-denied'
-        ? 'You or a team member may already be registered, the team changed, or registration for this event is closed.'
+        ? 'You or a team member may already be registered or be on the event team, the team changed, or registration for this event is closed.'
         : 'Registration failed. Please check your connection and try again.', undefined, { type: 'error' });
       setIsRegistering(false);
       return;
@@ -334,7 +345,7 @@ const EventDetailScreen = () => {
   const results = event.results || {};
   const size = teamSizeOf(event);
   const left = spotsLeft(event);
-  const registerLabel = isRegistered ? 'Already Registered' : ended ? 'Registration Closed' : started ? 'Registration Closed — Event is Live' : full ? 'Event Full' : 'Register for Event';
+  const registerLabel = isRegistered ? 'Already Registered' : onCrew ? 'You are on the event team' : ended ? 'Registration Closed' : started ? 'Registration Closed — Event is Live' : full ? 'Event Full' : 'Register for Event';
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
@@ -476,16 +487,16 @@ const EventDetailScreen = () => {
         )}
         {event.status === 'approved' && !isRegistered && (
           <TouchableOpacity
-            style={[styles.registerButton, (isRegistered || isRegistering || registrationClosed || full) && styles.disabledButton, isRegistered && styles.registeredButton]}
+            style={[styles.registerButton, (isRegistered || isRegistering || registrationClosed || full || onCrew) && styles.disabledButton, isRegistered && styles.registeredButton]}
             onPress={handleRegisterPress}
-            disabled={isRegistered || isRegistering || registrationClosed || full}
+            disabled={isRegistered || isRegistering || registrationClosed || full || onCrew}
             activeOpacity={0.85}
           >
             {isRegistering ? (
               <ActivityIndicator color={Brand.onPrimary} />
             ) : (
               <View style={styles.registerButtonContent}>
-                <Ionicons name={isRegistered ? 'checkmark-circle' : registrationClosed || full ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
+                <Ionicons name={isRegistered ? 'checkmark-circle' : onCrew ? 'people' : registrationClosed || full ? 'lock-closed' : 'ticket-outline'} size={20} color={isRegistered ? Brand.success : Brand.onPrimary} />
                 <Text style={[styles.registerButtonText, isRegistered && { color: Brand.success }]}>{registerLabel}</Text>
               </View>
             )}

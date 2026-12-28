@@ -13,10 +13,10 @@ import { POINTS, POSITION_META } from '../../constants/rewards';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
-import { hasEventEnded, loadEntries, publishResults } from '../../lib/results';
+import { hasEventEnded, loadCoordinators, loadEntries, publishResults } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import CertificateDesignPicker from '../../components/CertificateDesignPicker';
-import { takePendingPick } from '../../lib/certificateTemplates';
+import { sampleCertificate, takePendingPick } from '../../lib/certificateTemplates';
 
 export default function PublishResultsScreen() {
   const { id } = useLocalSearchParams();
@@ -25,11 +25,12 @@ export default function PublishResultsScreen() {
 
   const [event, setEvent] = useState(null);
   const [entries, setEntries] = useState([]);
+  const [coordinators, setCoordinators] = useState([]);
   const [positions, setPositions] = useState({ 1: [], 2: [], 3: [] });
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState('');
-  const [design, setDesign] = useState({ mode: 'default', single: null, winner: null, participation: null });
+  const [design, setDesign] = useState({ mode: 'single', single: null, winner: null, participation: null, coordinator: null });
 
   // A design just uploaded from here ("Upload new design") is selected automatically.
   useFocusEffect(useCallback(() => {
@@ -38,12 +39,10 @@ export default function PublishResultsScreen() {
     setDesign((d) => ({ ...d, mode: pick.slot === 'single' ? 'single' : 'separate', [pick.slot]: pick.id }));
   }, []));
 
-  // Template id per kind of certificate (null = built-in design).
+  // Template id per kind of certificate.
   const templateIds = design.mode === 'single'
-    ? { winner: design.single, participation: design.single }
-    : design.mode === 'separate'
-      ? { winner: design.winner, participation: design.participation }
-      : { winner: null, participation: null };
+    ? { winner: design.single, participation: design.single, coordinator: design.single }
+    : { winner: design.winner, participation: design.participation, coordinator: design.coordinator };
 
   useEffect(() => {
     if (!id || !user) return;
@@ -57,7 +56,9 @@ export default function PublishResultsScreen() {
         if (!allowed) { setError('Only the event organizer or an admin can publish results.'); return; }
         if (e.resultsPublished) { setError('Results for this event are already published.'); return; }
         if (!hasEventEnded(e)) { setError('Results can be published after the event ends.'); return; }
-        setEntries(await loadEntries(e.id));
+        const [people, crew] = await Promise.all([loadEntries(e.id), loadCoordinators(e)]);
+        setEntries(people);
+        setCoordinators(crew);
       } catch (err) {
         console.error('Load results error:', err);
         setError('Could not load participants. ' + err.message);
@@ -84,15 +85,45 @@ export default function PublishResultsScreen() {
     });
   };
 
+  // Certificates with real names from this event, for the design previews.
+  const sampleFor = (kind, person, entry) => ({
+    ...sampleCertificate(kind, { event, team: isTeamEvent }),
+    ...(person ? { recipientName: person.name, recipientOrgName: person.orgName, teamName: entry?.teamName || null } : {}),
+  });
+  const topPlace = [1, 2, 3].find((p) => positions[p].length);
+  const firstWinner = topPlace ? winnersOf(topPlace)[0] : entries[0];
+  const firstOther = entries.find((e) => !positionOf(e.regId)) || entries[0];
+  const samples = {
+    winner: { ...sampleFor('winner', firstWinner?.people[0], firstWinner), position: topPlace || 1 },
+    participation: sampleFor('participation', firstOther?.people[0], firstOther),
+    coordinator: sampleFor('coordinator', coordinators[0]),
+  };
+  const nobody = entries.length === 0 && coordinators.length === 0;
+
   const winnersCount = [1, 2, 3].reduce((n, p) => n + positions[p].length, 0);
   const winnerWord = isTeamEvent ? 'team' : 'winner';
 
   const confirmPublish = () => {
-    if (design.mode === 'single' && !design.single) {
-      return appAlert('Choose a design', 'Select the certificate design for everyone, or switch to the Default design.', undefined, { type: 'warning' });
-    }
-    if (design.mode === 'separate' && (!design.winner || !design.participation)) {
-      return appAlert('Choose both designs', 'Select a design for winners and one for participants, or switch to “One for all”.', undefined, { type: 'warning' });
+    // Certificates are always printed on an uploaded design — there is no default one.
+    const winners = new Set([1, 2, 3].flatMap((p) => winnersOf(p).flatMap((e) => e.people.map((x) => x.userId))));
+    const needed = [
+      winners.size > 0 && 'winner',
+      peopleCount > winners.size && 'participation',
+      coordinators.length > 0 && 'coordinator',
+    ].filter((k) => k && !templateIds[k]);
+    if (needed.length) {
+      const names = needed.map((k) => ({ winner: 'winners', participation: 'participants', coordinator: 'co-ordinators' }[k]));
+      const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+      const slot = design.mode === 'single' ? 'single' : needed[0];
+      return appAlert(
+        'Certificate design required',
+        `Results can't be published yet because no certificate has been uploaded for ${design.mode === 'single' ? 'this event' : list}. Upload your certificate, or choose one you have already saved.`,
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Upload certificate', onPress: () => router.push({ pathname: '/certificateDesigner', params: { pickFor: slot, team: isTeamEvent ? '1' : '0' } }) },
+        ],
+        { type: 'warning' },
+      );
     }
     const missing = [1, 2, 3].filter((p) => !positions[p].length && entries.length >= p);
     const lines = [
@@ -104,7 +135,8 @@ export default function PublishResultsScreen() {
         return `${POSITION_META[p].medal} ${list}`;
       }),
       missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
-      `\nDesign: ${design.mode === 'default' ? 'Default HeckFest certificate' : design.mode === 'single' ? 'Your design (one for all)' : 'Separate winner & participation designs'}`,
+      coordinators.length ? `🤝 ${coordinators.length} co-ordinator${coordinators.length !== 1 ? 's' : ''} will receive a certificate.` : '',
+      `\nDesign: ${design.mode === 'single' ? 'one for all' : 'separate for winners, participants and co-ordinators'}. Have you checked the preview?`,
       '\nThis cannot be undone.',
     ];
     appAlert('Publish results?', lines.join('\n'), [
@@ -116,7 +148,7 @@ export default function PublishResultsScreen() {
   const doPublish = async () => {
     setPublishing(true);
     try {
-      const { issued } = await publishResults({ event, entries, positions, actor: user, templateIds });
+      const { issued } = await publishResults({ event, entries, coordinators, positions, actor: user, templateIds });
       appAlert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
       router.back();
     } catch (err) {
@@ -218,7 +250,15 @@ export default function PublishResultsScreen() {
               <Ionicons name="ribbon-outline" size={15} color={Brand.primary} />
               <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each</Text>
             </View>
-            <CertificateDesignPicker user={user} value={design} onChange={setDesign} />
+            <View style={styles.infoRow}>
+              <Ionicons name="people-outline" size={15} color={Brand.primary} />
+              <Text style={[styles.infoText, { flex: 1 }]}>
+                {coordinators.length
+                  ? `Co-ordinators who get a certificate: ${coordinators.map((c) => c.name).join(', ')}`
+                  : 'No event co-ordinators added. Add them in Manage Events → event team to give them certificates.'}
+              </Text>
+            </View>
+            <CertificateDesignPicker user={user} event={event} isTeamEvent={isTeamEvent} samples={samples} value={design} onChange={setDesign} />
             <Text style={styles.section}>
               {isTeamEvent ? `TEAMS & PARTICIPANTS (${entries.length} · ${peopleCount} people)` : `PARTICIPANTS (${peopleCount})`}
             </Text>
@@ -227,14 +267,14 @@ export default function PublishResultsScreen() {
         ListEmptyComponent={
           <View style={styles.centered}>
             <Ionicons name="people-outline" size={36} color={Brand.textSubtle} />
-            <Text style={styles.emptyText}>No one registered for this event, so there are no certificates to issue.</Text>
+            <Text style={styles.emptyText}>No one registered for this event.</Text>
           </View>
         }
       />
       <View style={styles.footer}>
         <TouchableOpacity
-          style={[styles.publishBtn, (publishing || entries.length === 0) && { opacity: 0.5 }]}
-          disabled={publishing || entries.length === 0}
+          style={[styles.publishBtn, (publishing || nobody) && { opacity: 0.5 }]}
+          disabled={publishing || nobody}
           onPress={confirmPublish}
           activeOpacity={0.85}
         >

@@ -63,7 +63,8 @@
           "cameraPermission": "HeckFest uses the camera to scan participants' QR entry tickets.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-mlkit-ocr"
     ],
     "experiments": {
       "typedRoutes": true,

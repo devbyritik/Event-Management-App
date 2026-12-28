@@ -5,6 +5,7 @@ export const POINTS = {
   1: 100,
   2: 75,
   3: 50,
+  coordinator: 0, // a certificate only — co-ordinators don't compete
 };
 
 export const POSITION_META = {
@@ -21,6 +22,14 @@ export const PARTICIPATION_META = {
   bg: '#EEF2FF',
 };
 
+export const COORDINATOR_META = {
+  label: 'Event Co-ordinator',
+  title: 'Certificate of Appreciation',
+  medal: '🤝',
+  color: '#15803D',
+  bg: '#DCFCE7',
+};
+
 // Winners stored for a place on event.results. A place can have several winners (ties):
 // new events store a list, older events stored a single winner object — both are read here.
 export const winnersAt = (results, place) => {
@@ -30,10 +39,13 @@ export const winnersAt = (results, place) => {
 };
 
 export const certificateMeta = (cert) =>
-  cert?.position && POSITION_META[cert.position] ? POSITION_META[cert.position] : PARTICIPATION_META;
+  cert?.type === 'coordinator' ? COORDINATOR_META
+    : cert?.position && POSITION_META[cert.position] ? POSITION_META[cert.position] : PARTICIPATION_META;
 
 // Deterministic certificate id → one certificate per user per event (no duplicates).
 export const certificateId = (eventId, userId) => `${eventId}_${userId}`;
+// A co-ordinator's certificate has its own id, so someone who also took part keeps both.
+export const coordinatorCertificateId = (eventId, userId) => `${eventId}_${userId}_coordinator`;
 
 // Safe date helper for Firestore Timestamps / Dates / missing values.
 export const toDate = (value) => {

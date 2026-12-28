@@ -1,334 +1,261 @@
-// app/certificateDesigner.jsx — create / edit a certificate design.
-// 1. Upload a PNG or JPG (nothing else is accepted).
-// 2. Choose a field (Name, Position, Date, Event name) and tap or drag on the design to place it.
-// 3. Adjust size, colour, alignment and style, preview as a winner or a participant, save.
-// Params: id (edit an existing design), pickFor ('single' | 'winner' | 'participation')
-//         when opened from Publish Results, the new design is selected there after saving.
+// app/certificateDesigner.jsx — upload a certificate design.
+// Upload → the app reads it and works out what goes where → check the preview → save.
+// There is nothing to adjust by hand: if the preview is wrong, upload another copy.
+// Params: id      (view an existing design)
+//         pickFor ('single' | 'winner' | 'participation' | 'coordinator') when opened from
+//                 Publish Results: the saved design is selected there.
+//         team    ('1' when that event is a team event)
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator, PanResponder, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CertificateTemplateView from '../components/CertificateTemplateView';
 import { Brand, HeaderOptions, Radius, Shadow } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
+import { AnalysisError } from '../lib/certificateAnalysis';
+import { canReadCertificates, readCertificate } from '../lib/certificateOcr';
 import {
-  FIELD_META, FIELD_ORDER, TEXT_COLORS, TemplateError, canEditTemplate, canManageDesigns, defaultFields,
-  deleteTemplate, loadTemplate, normalizeFields, pickTemplateImage, sampleValues, saveTemplate, setPendingPick,
+  FIELD_META, FIELD_ORDER, TemplateError, canEditTemplate, canManageDesigns, deleteTemplate, loadTemplate,
+  normalizeFields, pickTemplateImage, sampleCertificate, saveTemplate, setPendingPick, valuesForCertificate,
 } from '../lib/certificateTemplates';
 import { appAlert, appConfirm } from '../lib/dialog';
 
-const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const KINDS = [
+  { key: 'winner', label: 'Winner' },
+  { key: 'participation', label: 'Participant' },
+  { key: 'coordinator', label: 'Co-ordinator' },
+];
+const SLOT_NAMES = { winner: 'Winners', participation: 'Participants', coordinator: 'Co-ordinators', single: 'Everyone' };
+
+// Designs name themselves from what is written on them.
+const designName = (detected, slot) => {
+  const main = (detected?.eventName || detected?.title || detected?.organisation || 'Certificate').slice(0, 42).trim();
+  return [main.length >= 2 ? main : 'Certificate', SLOT_NAMES[slot]].filter(Boolean).join(' – ');
+};
 
 export default function CertificateDesignerScreen() {
-  const { id, pickFor } = useLocalSearchParams();
-  const editId = typeof id === 'string' && id ? id : null;
+  const { id, pickFor, team } = useLocalSearchParams();
+  const viewId = typeof id === 'string' && id ? id : null;
+  const slot = SLOT_NAMES[pickFor] ? pickFor : null;
   const { user } = useAuth();
   const router = useRouter();
 
-  const [name, setName] = useState('');
-  const [preview, setPreview] = useState(null);   // { uri, width, height } shown on screen
-  const [newImage, setNewImage] = useState(null); // freshly picked image to upload
-  const [fields, setFields] = useState(defaultFields);
-  const [selected, setSelected] = useState('name');
-  const [asWinner, setAsWinner] = useState(true);
-  const [existing, setExisting] = useState(null);
-  const [loading, setLoading] = useState(!!editId);
-  const [picking, setPicking] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [canvasW, setCanvasW] = useState(0);
-  const [dragging, setDragging] = useState(false);
-
-  const canvasH = preview && canvasW ? (canvasW * preview.height) / preview.width : 0;
-
-  // Tap or drag on the design moves the selected field there. Recreated when the
-  // selected field or canvas size changes (never during a drag).
-  const pan = useMemo(() => {
-    const start = { x: 0, y: 0 }; // where the current drag began
-    const place = (x, y) => {
-      if (!canvasW || !canvasH) return;
-      setFields((prev) => ({ ...prev, [selected]: { ...prev[selected], enabled: true, x: clamp(x / canvasW, 0, 1), y: clamp(y / canvasH, 0, 1) } }));
-    };
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        const { locationX, locationY } = e.nativeEvent;
-        start.x = locationX;
-        start.y = locationY;
-        setDragging(true);
-        place(locationX, locationY);
-      },
-      onPanResponderMove: (_e, g) => place(start.x + g.dx, start.y + g.dy),
-      onPanResponderRelease: () => setDragging(false),
-      onPanResponderTerminate: () => setDragging(false),
-    });
-  }, [selected, canvasW, canvasH]);
+  const [design, setDesign] = useState(null); // { uri, width, height, fields, detected, notes, image? }
+  const [loading, setLoading] = useState(!!viewId);
+  const [busy, setBusy] = useState('');       // text shown while working
+  const [kind, setKind] = useState(slot && slot !== 'single' ? slot : 'winner');
+  const [asTeam, setAsTeam] = useState(team === '1');
+  const [previewW, setPreviewW] = useState(0);
 
   useEffect(() => {
-    if (!editId) return;
+    if (!viewId) return undefined;
     let alive = true;
-    loadTemplate(editId)
-      .then((t) => {
-        if (!alive) return;
-        setExisting(t);
-        setName(t.name || '');
-        setFields(normalizeFields(t.fields));
-        setPreview({ uri: t.uri, width: t.width, height: t.height });
-      })
+    loadTemplate(viewId)
+      .then((t) => alive && setDesign(t))
       .catch((e) => appAlert('Could not open design', e.message, [{ text: 'Go back', onPress: () => router.back() }], { type: 'error', cancelable: false }))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [editId, router]);
+  }, [viewId, router]);
 
-  const allowed = canManageDesigns(user) && (!editId || !existing || canEditTemplate(user, existing));
-
-  const choose = async () => {
-    setPicking(true);
+  const upload = async () => {
+    setBusy('Opening your certificate…');
     try {
-      const img = await pickTemplateImage();
-      if (!img) return;
-      setNewImage(img);
-      setPreview({ uri: img.uri, width: img.width, height: img.height });
+      const image = await pickTemplateImage();
+      if (!image) return;
+      setBusy('Reading your certificate…');
+      const { fields, detected, notes } = await readCertificate(image);
+      setDesign({ uri: image.uri, width: image.width, height: image.height, fields: normalizeFields(fields), detected, notes, image });
     } catch (e) {
-      if (e instanceof TemplateError) appAlert('Image not accepted', e.message, undefined, { type: 'warning' });
-      else { console.error('Pick design error:', e); appAlert('Could not open the image', 'Please try another PNG or JPG file.'); }
+      if (e instanceof TemplateError || e instanceof AnalysisError) {
+        appAlert('Please upload another certificate', e.message, undefined, { type: 'warning' });
+      } else {
+        console.error('Read certificate error:', e);
+        appAlert('Could not read the certificate', 'Please try again, or use another PNG or JPG file.', undefined, { type: 'error' });
+      }
     } finally {
-      setPicking(false);
+      setBusy('');
     }
   };
 
-  const update = (patch) => setFields((prev) => ({ ...prev, [selected]: { ...prev[selected], ...patch } }));
-
   const save = async () => {
-    const n = name.trim();
-    if (n.length < 2) return appAlert('Name your design', 'Give the design a name (at least 2 characters), e.g. "Annual Fest – Winners".', undefined, { type: 'warning' });
-    if (!preview) return appAlert('Upload a design', 'Choose a PNG or JPG image of your certificate first.', undefined, { type: 'warning' });
-    setSaving(true);
+    setBusy('Saving…');
     try {
-      const savedId = await saveTemplate({ id: editId, name: n, fields, image: newImage, user, existing });
-      if (pickFor) setPendingPick({ slot: String(pickFor), id: savedId });
-      appAlert(editId ? 'Design updated' : 'Design saved', pickFor
-        ? 'Your design has been saved and selected for this event.'
-        : 'You can now use this design when publishing results for any event.', undefined, { type: 'success' });
+      const savedId = await saveTemplate({
+        name: designName(design.detected, slot), fields: design.fields, detected: design.detected, image: design.image, user,
+      });
+      if (slot) setPendingPick({ slot, id: savedId });
+      appAlert('Design saved', slot
+        ? 'It is now selected for this event. Check the preview, then publish the results.'
+        : 'You can now choose it when publishing the results of any event.', undefined, { type: 'success' });
       router.back();
     } catch (e) {
       console.error('Save design error:', e);
       appAlert('Could not save design', e.code === 'permission-denied'
-        ? 'You are not allowed to save this design. Make sure the latest Firestore rules are published.'
+        ? 'You are not allowed to save designs. Make sure the latest Firestore rules are published.'
         : (e instanceof TemplateError ? e.message : 'Please check your connection and try again.'), undefined, { type: 'error' });
     } finally {
-      setSaving(false);
+      setBusy('');
     }
   };
 
   const remove = async () => {
     const ok = await appConfirm({
       title: 'Delete this design?',
-      message: `"${existing?.name}" will be deleted for everyone in your organisation. Certificates already issued with it will show the default HeckFest design.`,
+      message: `"${design.name}" will be deleted for everyone in your organisation.`,
       confirmText: 'Delete',
       destructive: true,
     });
     if (!ok) return;
     try {
-      await deleteTemplate(existing);
+      await deleteTemplate(design);
       router.back();
     } catch (e) {
-      console.error('Delete design error:', e);
-      appAlert('Could not delete design', 'Please try again.', undefined, { type: 'error' });
+      if (!(e instanceof TemplateError)) console.error('Delete design error:', e);
+      appAlert('Could not delete design', e instanceof TemplateError ? e.message : 'Please try again.', undefined, { type: 'error' });
     }
   };
 
-  const header = <Stack.Screen options={{ ...HeaderOptions, title: editId ? 'Edit Design' : 'New Certificate Design', headerTitleAlign: 'center' }} />;
+  const header = <Stack.Screen options={{ ...HeaderOptions, title: viewId ? 'Certificate Design' : 'Upload Certificate', headerTitleAlign: 'center' }} />;
 
   if (loading) return <View style={styles.centered}>{header}<ActivityIndicator size="large" color={Brand.primary} /></View>;
-  if (!allowed) {
+  if (!canManageDesigns(user)) {
     return (
       <View style={styles.centered}>
         {header}
         <Ionicons name="lock-closed-outline" size={34} color={Brand.textSubtle} />
-        <Text style={styles.emptyText}>Only the person who uploaded this design or an admin can edit it.</Text>
+        <Text style={styles.emptyText}>Only Heads and Admins of an organisation can manage certificate designs.</Text>
+      </View>
+    );
+  }
+  if (!viewId && !canReadCertificates()) {
+    return (
+      <View style={styles.centered}>
+        {header}
+        <Ionicons name="phone-portrait-outline" size={34} color={Brand.textSubtle} />
+        <Text style={styles.emptyTitle}>Open the installed HeckFest app</Text>
+        <Text style={styles.emptyText}>Certificates are read on your phone by a component that is not part of Expo Go or the web version.</Text>
       </View>
     );
   }
 
-  const f = fields[selected];
-  const template = preview ? { ...preview, fields } : null;
+  const cert = sampleCertificate(kind, { team: asTeam });
+  const detected = design?.detected;
+  const written = detected ? [
+    ['Title', detected.title],
+    ['Organisation', detected.organisation],
+    ['Event', detected.eventName],
+    ['Date', detected.date],
+    ['Signatures', (detected.signatories || []).join(', ')],
+  ].filter(([, v]) => v) : [];
+  const printed = design ? FIELD_ORDER.filter((k) => design.fields[k]?.enabled) : [];
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       {header}
-      <ScrollView contentContainerStyle={styles.scroll} scrollEnabled={!dragging} keyboardShouldPersistTaps="handled">
-        <Text style={styles.label}>Design name</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="e.g. CodeStorm 2026 – Winners"
-          placeholderTextColor={Brand.placeholder}
-          selectionColor={Brand.primary}
-          maxLength={60}
-        />
-
-        {/* Canvas */}
-        <View style={styles.rowBetween}>
-          <Text style={styles.label}>Certificate image</Text>
-          {preview && (
-            <TouchableOpacity onPress={choose} disabled={picking} style={styles.linkBtn}>
-              <Ionicons name="swap-horizontal" size={15} color={Brand.primary} />
-              <Text style={styles.linkText}>Replace image</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        <View style={styles.canvasWrap} onLayout={(e) => setCanvasW(e.nativeEvent.layout.width)}>
-          {!preview ? (
-            <TouchableOpacity style={styles.upload} onPress={choose} disabled={picking} activeOpacity={0.85}>
-              {picking ? <ActivityIndicator color={Brand.primary} /> : (
+      <ScrollView contentContainerStyle={styles.scroll}>
+        {!design ? (
+          <>
+            <TouchableOpacity style={styles.upload} onPress={upload} disabled={!!busy} activeOpacity={0.85}>
+              {busy ? (
+                <>
+                  <ActivityIndicator color={Brand.primary} />
+                  <Text style={styles.uploadHint}>{busy}</Text>
+                </>
+              ) : (
                 <>
                   <View style={styles.uploadIcon}><Ionicons name="cloud-upload-outline" size={28} color={Brand.primary} /></View>
-                  <Text style={styles.uploadTitle}>Upload certificate design</Text>
-                  <Text style={styles.uploadHint}>PNG or JPG only · at least 800px wide · leave empty space where the name, position and date go</Text>
+                  <Text style={styles.uploadTitle}>Upload your certificate</Text>
+                  <Text style={styles.uploadHint}>PNG or JPG · at least 800px wide</Text>
                 </>
               )}
             </TouchableOpacity>
-          ) : canvasW > 0 ? (
-            <View {...pan.panHandlers} style={{ width: canvasW, height: canvasH }}>
-              <CertificateTemplateView template={template} values={sampleValues(fields, asWinner)} width={canvasW} selected={selected} highlight />
-              {f?.enabled && (
-                <View pointerEvents="none" style={[styles.crosshair, { left: f.x * canvasW - 7, top: f.y * canvasH - 7 }]} />
-              )}
+            <View style={styles.panel}>
+              <Text style={styles.panelTitle}>For the best result</Text>
+              {[
+                'Use a blank certificate: leave the name empty, or write [Your Name].',
+                'For team events, leave a blank for the team too, e.g. “of team ______”.',
+                'Keep your logo and signatures on it. They are printed exactly as they are.',
+              ].map((t) => (
+                <View key={t} style={styles.line}>
+                  <Ionicons name="checkmark-circle" size={16} color={Brand.success} />
+                  <Text style={styles.lineText}>{t}</Text>
+                </View>
+              ))}
             </View>
-          ) : null}
-        </View>
-        {preview && (
-          <Text style={styles.hint}>
-            <Ionicons name="hand-left-outline" size={13} color={Brand.textSubtle} /> Select a field below, then tap or drag on the design to place it.
-          </Text>
-        )}
-
-        {preview && (
+          </>
+        ) : (
           <>
-            {/* Preview as */}
             <View style={styles.segment}>
-              {[{ k: true, label: '🥇 Preview as winner' }, { k: false, label: '🎖️ Preview as participant' }].map((o) => (
-                <TouchableOpacity key={String(o.k)} style={[styles.segBtn, asWinner === o.k && styles.segBtnActive]} onPress={() => setAsWinner(o.k)}>
-                  <Text style={[styles.segText, asWinner === o.k && styles.segTextActive]}>{o.label}</Text>
+              {KINDS.map((k) => (
+                <TouchableOpacity key={k.key} style={[styles.segBtn, kind === k.key && styles.segBtnActive]} onPress={() => setKind(k.key)}>
+                  <Text style={[styles.segText, kind === k.key && styles.segTextActive]}>{k.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
-
-            {/* Fields */}
-            <Text style={styles.label}>Fields</Text>
-            <View style={styles.chips}>
-              {FIELD_ORDER.map((key) => {
-                const active = selected === key;
-                const on = fields[key].enabled;
-                return (
-                  <TouchableOpacity key={key} style={[styles.chip, active && styles.chipActive, !on && styles.chipOff]} onPress={() => setSelected(key)}>
-                    <Ionicons name={FIELD_META[key].icon} size={14} color={active ? Brand.onPrimary : on ? Brand.primary : Brand.placeholder} />
-                    <Text style={[styles.chipText, active && { color: Brand.onPrimary }, !on && !active && { color: Brand.placeholder }]}>{FIELD_META[key].label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+            <View style={styles.preview} onLayout={(e) => setPreviewW(e.nativeEvent.layout.width)}>
+              {previewW > 0 && <CertificateTemplateView template={design} values={valuesForCertificate(cert, design.fields)} width={previewW} />}
             </View>
-
-            {/* Settings for the selected field */}
-            <View style={styles.panel}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.panelTitle}>{FIELD_META[selected].label}</Text>
-                {FIELD_META[selected].required ? (
-                  <Text style={styles.required}>Always shown</Text>
-                ) : (
-                  <View style={styles.row}>
-                    <Text style={styles.switchLabel}>{f.enabled ? 'Shown' : 'Hidden'}</Text>
-                    <Switch value={f.enabled} onValueChange={(v) => update({ enabled: v })} trackColor={{ true: Brand.primary, false: Brand.borderStrong }} thumbColor={Brand.surface} />
-                  </View>
-                )}
+            <View style={styles.rowBetween}>
+              <Text style={styles.hint}>Preview with sample details</Text>
+              <View style={styles.row}>
+                <Text style={styles.hint}>Team event</Text>
+                <Switch value={asTeam} onValueChange={setAsTeam} trackColor={{ true: Brand.primary, false: Brand.borderStrong }} thumbColor={Brand.surface} />
               </View>
-
-              {f.enabled && (
-                <>
-                  {selected === 'position' && (
-                    <>
-                      <Text style={styles.subLabel}>Winners show “1st Place”, “2nd Place” or “3rd Place”. Text for other participants:</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={f.participantText}
-                        onChangeText={(t) => update({ participantText: t })}
-                        placeholder="Participation (leave empty to show nothing)"
-                        placeholderTextColor={Brand.placeholder}
-                        maxLength={40}
-                      />
-                    </>
-                  )}
-
-                  <Text style={styles.subLabel}>Text size</Text>
-                  <View style={styles.row}>
-                    <TouchableOpacity style={styles.stepBtn} onPress={() => update({ size: clamp(f.size - 0.002, 0.008, 0.15) })}><Ionicons name="remove" size={18} color={Brand.primary} /></TouchableOpacity>
-                    <Text style={styles.stepValue}>{Math.round(f.size * 1000)}</Text>
-                    <TouchableOpacity style={styles.stepBtn} onPress={() => update({ size: clamp(f.size + 0.002, 0.008, 0.15) })}><Ionicons name="add" size={18} color={Brand.primary} /></TouchableOpacity>
-                    <Text style={[styles.subLabel, { marginTop: 0, marginLeft: 16 }]}>Max width</Text>
-                    <TouchableOpacity style={styles.stepBtn} onPress={() => update({ maxW: clamp((f.maxW || 0.7) - 0.05, 0.15, 1) })}><Ionicons name="remove" size={18} color={Brand.primary} /></TouchableOpacity>
-                    <Text style={styles.stepValue}>{Math.round((f.maxW || 0.7) * 100)}%</Text>
-                    <TouchableOpacity style={styles.stepBtn} onPress={() => update({ maxW: clamp((f.maxW || 0.7) + 0.05, 0.15, 1) })}><Ionicons name="add" size={18} color={Brand.primary} /></TouchableOpacity>
-                  </View>
-
-                  <Text style={styles.subLabel}>Colour</Text>
-                  <View style={styles.row}>
-                    {TEXT_COLORS.map((c) => (
-                      <TouchableOpacity key={c} onPress={() => update({ color: c })} style={[styles.swatch, { backgroundColor: c }, f.color === c && styles.swatchActive]} accessibilityLabel={`Colour ${c}`}>
-                        {f.color === c && <Ionicons name="checkmark" size={14} color={c === '#FFFFFF' ? Brand.text : '#fff'} />}
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-
-                  <Text style={styles.subLabel}>Alignment & style</Text>
-                  <View style={styles.row}>
-                    {[['left', 'reorder-three-outline'], ['center', 'menu-outline'], ['right', 'reorder-three-outline']].map(([a, icon]) => (
-                      <TouchableOpacity key={a} style={[styles.toggle, f.align === a && styles.toggleActive]} onPress={() => update({ align: a })}>
-                        <Ionicons name={icon} size={16} color={f.align === a ? Brand.onPrimary : Brand.text} style={a === 'right' ? { transform: [{ scaleX: -1 }] } : null} />
-                        <Text style={[styles.toggleText, f.align === a && { color: Brand.onPrimary }]}>{a[0].toUpperCase() + a.slice(1)}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  <View style={[styles.row, { marginTop: 8 }]}>
-                    <TouchableOpacity style={[styles.toggle, f.bold && styles.toggleActive]} onPress={() => update({ bold: !f.bold })}>
-                      <Text style={[styles.toggleText, { fontWeight: '900' }, f.bold && { color: Brand.onPrimary }]}>B  Bold</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.toggle, f.italic && styles.toggleActive]} onPress={() => update({ italic: !f.italic })}>
-                      <Text style={[styles.toggleText, { fontStyle: 'italic' }, f.italic && { color: Brand.onPrimary }]}>I  Italic</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.toggle, styles.toggleWide]} onPress={() => update({ font: f.font === 'serif' ? 'sans' : 'serif' })}>
-                      <Text style={[styles.toggleText, { fontFamily: f.font === 'serif' ? 'serif' : undefined }]}>Font: {f.font === 'serif' ? 'Serif' : 'Sans'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                </>
-              )}
             </View>
-          </>
-        )}
 
-        {editId && existing && (
-          <TouchableOpacity style={styles.deleteBtn} onPress={remove}>
-            <Ionicons name="trash-outline" size={16} color={Brand.error} />
-            <Text style={styles.deleteText}>Delete design</Text>
-          </TouchableOpacity>
+            {(design.notes || []).map((n) => (
+              <View key={n} style={styles.note}>
+                <Ionicons name="alert-circle-outline" size={17} color={Brand.warning} />
+                <Text style={styles.noteText}>{n}</Text>
+              </View>
+            ))}
+
+            <View style={styles.panel}>
+              <Text style={styles.panelTitle}>Filled in for each person</Text>
+              <View style={styles.chips}>
+                {printed.map((k) => (
+                  <View key={k} style={styles.chip}>
+                    <Ionicons name={FIELD_META[k].icon} size={14} color={Brand.primary} />
+                    <Text style={styles.chipText}>{FIELD_META[k].label}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {written.length > 0 && (
+              <View style={styles.panel}>
+                <Text style={styles.panelTitle}>Already on your certificate</Text>
+                {written.map(([k, v]) => (
+                  <View key={k} style={styles.foundRow}>
+                    <Text style={styles.foundKey}>{k}</Text>
+                    <Text style={styles.foundValue}>{v}</Text>
+                  </View>
+                ))}
+                <Text style={styles.small}>This text, your logo and the signatures stay exactly as they are.</Text>
+              </View>
+            )}
+
+            {viewId && canEditTemplate(user, design) && (
+              <TouchableOpacity style={styles.deleteBtn} onPress={remove}>
+                <Ionicons name="trash-outline" size={16} color={Brand.error} />
+                <Text style={styles.deleteText}>Delete design</Text>
+              </TouchableOpacity>
+            )}
+          </>
         )}
       </ScrollView>
 
-      <View style={styles.footer}>
-        <TouchableOpacity style={[styles.saveBtn, (saving || !preview) && { opacity: 0.6 }]} onPress={save} disabled={saving || !preview} activeOpacity={0.85}>
-          {saving ? <ActivityIndicator color={Brand.onPrimary} /> : (
-            <>
-              <Ionicons name="checkmark-circle" size={18} color={Brand.onPrimary} />
-              <Text style={styles.saveText}>{editId ? 'Save changes' : 'Save design'}</Text>
-            </>
-          )}
-        </TouchableOpacity>
-      </View>
+      {design && !viewId && (
+        <View style={styles.footer}>
+          <TouchableOpacity style={[styles.btn, styles.btnLight]} onPress={upload} disabled={!!busy} activeOpacity={0.85}>
+            <Text style={[styles.btnText, { color: Brand.primary }]}>Upload another</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.btn, { flex: 1.3 }, !!busy && { opacity: 0.6 }]} onPress={save} disabled={!!busy} activeOpacity={0.85}>
+            {busy ? <ActivityIndicator color={Brand.onPrimary} /> : <Text style={styles.btnText}>Looks good, save</Text>}
+          </TouchableOpacity>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -336,47 +263,39 @@ export default function CertificateDesignerScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Brand.canvas },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
-  emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 12, textAlign: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginTop: 12 },
+  emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 8, textAlign: 'center', lineHeight: 21 },
   scroll: { padding: 16, paddingBottom: 30 },
-  label: { fontSize: 13, fontWeight: '800', color: Brand.text, marginTop: 14, marginBottom: 8 },
-  subLabel: { fontSize: 12.5, fontWeight: '600', color: Brand.textSubtle, marginTop: 14, marginBottom: 8 },
-  input: { backgroundColor: Brand.surface, borderWidth: 1.5, borderColor: Brand.inputBorder, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Brand.text },
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  linkBtn: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  linkText: { color: Brand.primary, fontWeight: '700', fontSize: 13, marginLeft: 4 },
-  canvasWrap: { borderRadius: Radius.md, overflow: 'hidden', backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  upload: { alignItems: 'center', justifyContent: 'center', paddingVertical: 34, paddingHorizontal: 20, borderWidth: 2, borderStyle: 'dashed', borderColor: Brand.primaryBorder, borderRadius: Radius.md, backgroundColor: Brand.primarySoft },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  upload: { alignItems: 'center', justifyContent: 'center', minHeight: 190, padding: 20, borderWidth: 2, borderStyle: 'dashed', borderColor: Brand.primaryBorder, borderRadius: Radius.md, backgroundColor: Brand.primarySoft },
   uploadIcon: { width: 58, height: 58, borderRadius: 29, backgroundColor: Brand.surface, alignItems: 'center', justifyContent: 'center' },
   uploadTitle: { fontSize: 16, fontWeight: '800', color: Brand.text, marginTop: 12 },
-  uploadHint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 6, textAlign: 'center', lineHeight: 18 },
-  crosshair: { position: 'absolute', width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#fff', backgroundColor: Brand.primary },
-  hint: { fontSize: 12.5, color: Brand.textSubtle, marginTop: 8, textAlign: 'center' },
-  segment: { flexDirection: 'row', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.pill, padding: 3, marginTop: 14 },
+  uploadHint: { fontSize: 13, color: Brand.textSubtle, marginTop: 6, textAlign: 'center' },
+  segment: { flexDirection: 'row', backgroundColor: Brand.surfaceAlt, borderRadius: Radius.pill, padding: 3, marginBottom: 12 },
   segBtn: { flex: 1, paddingVertical: 8, borderRadius: Radius.pill, alignItems: 'center' },
   segBtnActive: { backgroundColor: Brand.surface, ...Shadow.sm },
-  segText: { fontSize: 12.5, fontWeight: '700', color: Brand.textSubtle },
+  segText: { fontSize: 13, fontWeight: '700', color: Brand.textSubtle },
   segTextActive: { color: Brand.primary },
+  preview: { borderRadius: Radius.md, overflow: 'hidden', backgroundColor: Brand.surface, borderWidth: 1, borderColor: Brand.border },
+  hint: { fontSize: 12.5, color: Brand.textSubtle },
+  note: { flexDirection: 'row', gap: 8, marginTop: 10, padding: 12, borderRadius: Radius.md, backgroundColor: Brand.warningSoft },
+  noteText: { flex: 1, fontSize: 13, color: Brand.text, lineHeight: 19 },
+  panel: { marginTop: 14, backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
+  panelTitle: { fontSize: 15, fontWeight: '800', color: Brand.text, marginBottom: 8 },
+  line: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  lineText: { flex: 1, fontSize: 13.5, color: Brand.textMuted, lineHeight: 19 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.pill, borderWidth: 1.5, borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft, gap: 5 },
-  chipActive: { backgroundColor: Brand.primary, borderColor: Brand.primary },
-  chipOff: { backgroundColor: Brand.surface, borderColor: Brand.border },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: Brand.primarySoft },
   chipText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
-  panel: { marginTop: 12, backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 14, borderWidth: 1, borderColor: Brand.border, ...Shadow.sm },
-  panelTitle: { fontSize: 16, fontWeight: '800', color: Brand.text },
-  required: { fontSize: 12, fontWeight: '700', color: Brand.textSubtle },
-  switchLabel: { fontSize: 12.5, fontWeight: '600', color: Brand.textSubtle },
-  stepBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: Brand.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  stepValue: { minWidth: 34, textAlign: 'center', fontWeight: '800', color: Brand.text },
-  swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: Brand.borderStrong, alignItems: 'center', justifyContent: 'center' },
-  swatchActive: { borderWidth: 2.5, borderColor: Brand.primary },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.md, backgroundColor: Brand.surfaceAlt },
-  toggleWide: { paddingHorizontal: 14 },
-  toggleActive: { backgroundColor: Brand.primary },
-  toggleText: { fontSize: 13, fontWeight: '700', color: Brand.text },
+  foundRow: { flexDirection: 'row', paddingVertical: 5 },
+  foundKey: { width: 96, fontSize: 13, color: Brand.textSubtle },
+  foundValue: { flex: 1, fontSize: 13.5, fontWeight: '600', color: Brand.text },
+  small: { fontSize: 12, color: Brand.textSubtle, marginTop: 8 },
   deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 20, paddingVertical: 12, borderRadius: Radius.md, backgroundColor: Brand.errorBg },
   deleteText: { color: Brand.error, fontWeight: '700', marginLeft: 6 },
-  footer: { padding: 16, paddingTop: 12, backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border },
-  saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primary, paddingVertical: 15, borderRadius: Radius.md, gap: 8 },
-  saveText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 16 },
+  footer: { flexDirection: 'row', gap: 10, padding: 16, paddingTop: 12, backgroundColor: Brand.surface, borderTopWidth: 1, borderTopColor: Brand.border },
+  btn: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.primary, borderRadius: Radius.md },
+  btnLight: { backgroundColor: Brand.primarySoft },
+  btnText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 15 },
 });

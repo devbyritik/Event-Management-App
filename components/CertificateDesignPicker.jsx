@@ -1,73 +1,98 @@
 // Chooses the certificate design(s) for an event on the Publish Results screen.
-//   Default   — built-in HeckFest certificate
-//   One design for everyone — winners get their position printed, others the participant text
-//   Separate designs — one for 1st/2nd/3rd, another for participants
-// value = { mode: 'default' | 'single' | 'separate', single, winner, participation } (template ids)
+//   One for all — the same design for winners, participants and co-ordinators
+//   Separate    — one design each
+// There is no built-in design: publishing needs an uploaded certificate.
+// value   = { mode: 'single' | 'separate', single, winner, participation, coordinator } (template ids)
+// samples = { winner, participation, coordinator } — certificates with this event's real details,
+//           shown in the previews.
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand, Radius, Shadow } from '../constants/brand';
-import { loadTemplate, sampleValues, useTemplates } from '../lib/certificateTemplates';
-import { appAlert } from '../lib/dialog';
+import { designWarnings, loadTemplate, useTemplates, valuesForCertificate } from '../lib/certificateTemplates';
 import CertificateTemplateView from './CertificateTemplateView';
 
 const MODES = [
-  { key: 'default', label: 'Default', icon: 'sparkles-outline' },
   { key: 'single', label: 'One for all', icon: 'copy-outline' },
   { key: 'separate', label: 'Separate', icon: 'git-branch-outline' },
 ];
 
 const SLOTS = {
-  single: { title: 'Design for everyone', sub: 'Winners get “1st / 2nd / 3rd Place”, others get the participant text' },
-  winner: { title: '🏆 Winners design', sub: 'Used for 1st, 2nd and 3rd place' },
-  participation: { title: '🎖️ Participation design', sub: 'Used for everyone else' },
+  single: { title: 'Certificate for everyone', sub: 'Winners, participants and co-ordinators get the same design' },
+  winner: { title: '🏆 Winners', sub: 'For 1st, 2nd and 3rd place' },
+  participation: { title: '🎖️ Participants', sub: 'For everyone else who took part' },
+  coordinator: { title: '🤝 Co-ordinators', sub: 'For the event co-ordinators' },
 };
+const KIND_LABELS = { winner: 'Winner', participation: 'Participant', coordinator: 'Co-ordinator' };
 
-export default function CertificateDesignPicker({ user, value, onChange }) {
+// The design with this event's real details on it.
+function SlotPreview({ id, slot, samples }) {
+  const [state, setState] = useState({ id: null, template: null, error: '' });
+  const [width, setWidth] = useState(0);
+  const [kind, setKind] = useState(slot === 'single' ? 'winner' : slot);
+
+  useEffect(() => {
+    let alive = true;
+    loadTemplate(id)
+      .then((template) => alive && setState({ id, template, error: '' }))
+      .catch((e) => alive && setState({ id, template: null, error: e.message || 'Could not load this design.' }));
+    return () => { alive = false; };
+  }, [id]);
+
+  const ready = state.id === id;
+  return (
+    <View style={{ marginTop: 10 }}>
+      {slot === 'single' && (
+        <View style={styles.kinds}>
+          {Object.keys(KIND_LABELS).map((k) => (
+            <TouchableOpacity key={k} onPress={() => setKind(k)} style={[styles.kind, kind === k && styles.kindActive]}>
+              <Text style={[styles.kindText, kind === k && { color: Brand.primary }]}>{KIND_LABELS[k]}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+      <View style={styles.previewBox} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+        {ready && state.template && width > 0
+          ? <CertificateTemplateView template={state.template} values={valuesForCertificate(samples[kind], state.template.fields)} width={width} />
+          : ready && state.error
+            ? <Text style={styles.note}>{state.error}</Text>
+            : <ActivityIndicator color={Brand.primary} style={{ marginVertical: 40 }} />}
+      </View>
+    </View>
+  );
+}
+
+export default function CertificateDesignPicker({ user, event, isTeamEvent, samples, value, onChange }) {
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const { items, loading } = useTemplates(user);
   const [choosing, setChoosing] = useState(null); // slot being chosen
-  const [preview, setPreview] = useState(null);   // { template, asWinner }
-  const [loadingPreview, setLoadingPreview] = useState(false);
-
-  const byId = (id) => items.find((t) => t.id === id);
-
-  const openPreview = async (id, asWinner) => {
-    setLoadingPreview(true);
-    try {
-      const template = await loadTemplate(id);
-      setPreview({ template, asWinner });
-    } catch (e) {
-      appAlert('Could not load design', e.message, undefined, { type: 'error' });
-    } finally {
-      setLoadingPreview(false);
-    }
-  };
 
   const renderSlot = (slot) => {
-    const t = byId(value[slot]);
-    const asWinner = slot !== 'participation';
+    const t = items.find((x) => x.id === value[slot]);
     return (
       <View style={styles.slot} key={slot}>
-        <Text style={styles.slotTitle}>{SLOTS[slot].title}</Text>
-        <Text style={styles.slotSub}>{SLOTS[slot].sub}</Text>
-        {t ? (
-          <View style={styles.chosen}>
-            <TouchableOpacity onPress={() => openPreview(t.id, asWinner)} style={styles.chosenThumbWrap} activeOpacity={0.85}>
-              {t.thumb ? <Image source={{ uri: t.thumb }} style={styles.chosenThumb} /> : null}
-              <View style={styles.eye}><Ionicons name="eye" size={13} color="#fff" /></View>
-            </TouchableOpacity>
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text style={styles.chosenName} numberOfLines={1}>{t.name}</Text>
-              <TouchableOpacity onPress={() => setChoosing(slot)}><Text style={styles.change}>Change</Text></TouchableOpacity>
-            </View>
+        <View style={styles.slotHead}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.slotTitle}>{SLOTS[slot].title}</Text>
+            <Text style={styles.slotSub}>{SLOTS[slot].sub}</Text>
           </View>
+          {value[slot] ? <TouchableOpacity onPress={() => setChoosing(slot)} hitSlop={8}><Text style={styles.change}>Change</Text></TouchableOpacity> : null}
+        </View>
+        {value[slot] ? (
+          <>
+            <SlotPreview id={value[slot]} slot={slot} samples={samples} />
+            {t ? designWarnings(t, { event, slot, isTeamEvent }).map((w) => (
+              <View key={w} style={styles.warn}>
+                <Ionicons name="alert-circle-outline" size={15} color={Brand.warning} />
+                <Text style={styles.warnText}>{w}</Text>
+              </View>
+            )) : null}
+          </>
         ) : (
-          <TouchableOpacity style={styles.chooseBtn} onPress={() => setChoosing(slot)} activeOpacity={0.85}>
-            <Ionicons name="images-outline" size={18} color={Brand.primary} />
-            <Text style={styles.chooseText}>Choose design</Text>
+          <TouchableOpacity style={styles.chooseBtn} onPress={() => (items.length ? setChoosing(slot) : uploadNew(slot))} activeOpacity={0.85}>
+            <Ionicons name="cloud-upload-outline" size={18} color={Brand.primary} />
+            <Text style={styles.chooseText}>{items.length ? 'Choose or upload certificate' : 'Upload certificate'}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -79,20 +104,16 @@ export default function CertificateDesignPicker({ user, value, onChange }) {
     setChoosing(null);
   };
 
-  const uploadNew = () => {
-    const slot = choosing;
+  const uploadNew = (slot) => {
     setChoosing(null);
-    router.push({ pathname: '/certificateDesigner', params: { pickFor: slot } });
+    router.push({ pathname: '/certificateDesigner', params: { pickFor: slot, team: isTeamEvent ? '1' : '0' } });
   };
-
-  const previewW = Math.min(width - 40, 520);
 
   return (
     <View style={styles.card}>
       <View style={styles.headRow}>
         <Ionicons name="color-palette-outline" size={18} color={Brand.primary} />
         <Text style={styles.cardTitle}>Certificate design</Text>
-        {loadingPreview && <ActivityIndicator size="small" color={Brand.primary} style={{ marginLeft: 8 }} />}
       </View>
       <View style={styles.modes}>
         {MODES.map((m) => {
@@ -106,9 +127,8 @@ export default function CertificateDesignPicker({ user, value, onChange }) {
         })}
       </View>
 
-      {value.mode === 'default' && <Text style={styles.note}>Everyone gets the built-in HeckFest certificate.</Text>}
       {value.mode === 'single' && renderSlot('single')}
-      {value.mode === 'separate' && (<>{renderSlot('winner')}{renderSlot('participation')}</>)}
+      {value.mode === 'separate' && ['winner', 'participation', 'coordinator'].map(renderSlot)}
 
       {/* Choose a design */}
       <Modal visible={!!choosing} transparent animationType="slide" onRequestClose={() => setChoosing(null)}>
@@ -134,30 +154,17 @@ export default function CertificateDesignPicker({ user, value, onChange }) {
                     </TouchableOpacity>
                   );
                 }}
-                ListEmptyComponent={<Text style={styles.note}>No designs yet. Upload your first one below.</Text>}
+                ListEmptyComponent={<Text style={styles.note}>No certificates yet. Upload your first one below.</Text>}
               />
             )}
-            <TouchableOpacity style={styles.uploadBtn} onPress={uploadNew} activeOpacity={0.85}>
+            <TouchableOpacity style={styles.uploadBtn} onPress={() => uploadNew(choosing)} activeOpacity={0.85}>
               <Ionicons name="cloud-upload-outline" size={18} color={Brand.onPrimary} />
-              <Text style={styles.uploadText}>Upload new design (PNG / JPG)</Text>
+              <Text style={styles.uploadText}>Upload new certificate (PNG / JPG)</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* Preview with sample details */}
-      <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
-        <Pressable style={styles.previewBackdrop} onPress={() => setPreview(null)}>
-          {preview && (
-            <View style={{ alignItems: 'center' }}>
-              <View style={{ borderRadius: 6, overflow: 'hidden' }}>
-                <CertificateTemplateView template={preview.template} values={sampleValues(preview.template.fields, preview.asWinner)} width={previewW} />
-              </View>
-              <Text style={styles.previewNote}>Sample preview · tap anywhere to close</Text>
-            </View>
-          )}
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -174,12 +181,15 @@ const styles = StyleSheet.create({
   slot: { marginTop: 14 },
   slotTitle: { fontSize: 14, fontWeight: '800', color: Brand.text },
   slotSub: { fontSize: 12, color: Brand.textSubtle, marginTop: 2 },
-  chosen: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
-  chosenThumbWrap: { width: 96, height: 66, borderRadius: 8, overflow: 'hidden', backgroundColor: Brand.surfaceAlt },
-  chosenThumb: { width: '100%', height: '100%' },
-  eye: { position: 'absolute', right: 4, bottom: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(15,23,42,0.6)', alignItems: 'center', justifyContent: 'center' },
-  chosenName: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
-  change: { color: Brand.primary, fontWeight: '700', fontSize: 13, marginTop: 4 },
+  slotHead: { flexDirection: 'row', alignItems: 'center' },
+  change: { color: Brand.primary, fontWeight: '700', fontSize: 13 },
+  previewBox: { borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: Brand.border, backgroundColor: Brand.surfaceAlt },
+  kinds: { flexDirection: 'row', gap: 6, marginBottom: 8 },
+  kind: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill, backgroundColor: Brand.surfaceAlt },
+  kindActive: { backgroundColor: Brand.primarySoft },
+  kindText: { fontSize: 12, fontWeight: '700', color: Brand.textSubtle },
+  warn: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  warnText: { flex: 1, fontSize: 12.5, color: Brand.textMuted, lineHeight: 18 },
   chooseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 8, paddingVertical: 12, borderRadius: Radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Brand.primaryBorder, backgroundColor: Brand.primarySoft },
   chooseText: { color: Brand.primary, fontWeight: '700' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: Brand.overlay },
@@ -194,6 +204,4 @@ const styles = StyleSheet.create({
   check: { position: 'absolute', top: 10, right: 10, width: 22, height: 22, borderRadius: 11, backgroundColor: Brand.primary, alignItems: 'center', justifyContent: 'center' },
   uploadBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 8, paddingVertical: 14, borderRadius: Radius.md, backgroundColor: Brand.primary },
   uploadText: { color: Brand.onPrimary, fontWeight: '800', fontSize: 15 },
-  previewBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.85)', alignItems: 'center', justifyContent: 'center', padding: 20 },
-  previewNote: { color: '#fff', opacity: 0.8, marginTop: 12, fontSize: 12.5 },
 });

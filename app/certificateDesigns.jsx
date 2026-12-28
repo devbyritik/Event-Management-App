@@ -31,7 +31,6 @@ export default function CertificateDesignsScreen() {
         style={styles.card}
         activeOpacity={0.85}
         onPress={() => router.push({ pathname: '/certificateDesigner', params: { id: item.id } })}
-        disabled={!editable}
       >
         <View style={[styles.thumbWrap, { aspectRatio: item.width && item.height ? item.width / item.height : 1.414 }]}>
           {item.thumb ? <Image source={{ uri: item.thumb }} style={styles.thumb} resizeMode="cover" /> : null}
@@ -44,7 +43,7 @@ export default function CertificateDesignsScreen() {
             </Text>
           </View>
           {editable ? (
-            <View style={styles.editPill}><Ionicons name="create-outline" size={14} color={Brand.primary} /><Text style={styles.editText}>Edit</Text></View>
+            <View style={styles.editPill}><Ionicons name="eye-outline" size={14} color={Brand.primary} /><Text style={styles.editText}>View</Text></View>
           ) : (
             <View style={styles.viewPill}><Text style={styles.viewText}>Shared</Text></View>
           )}
@@ -75,7 +74,7 @@ export default function CertificateDesignsScreen() {
               <Text style={styles.emptyText}>
                 {error
                   ? 'Check your connection, and make sure the latest Firestore rules are published.'
-                  : 'Upload your certificate as a PNG or JPG, mark where the name, position and date go, and reuse it for every event.'}
+                  : 'Upload your certificate as a PNG or JPG. The app reads it and works out where the name, team, position and date go.'}
               </Text>
             </View>
           )}

@@ -42,7 +42,7 @@ export default function AnnouncementDetail({ item, onClose, onOpenTarget, onDele
         <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
           <Text style={styles.title}>{item.title}</Text>
           {!!item.message && <Text style={styles.message}>{item.message}</Text>}
-          {posted && (
+          {posted && item.scope !== 'public' && (
             <View style={styles.scope}>
               <Ionicons name={audienceIcon(item)} size={12} color={Brand.textSubtle} />
               <Text style={styles.scopeText}>Sent to {audienceLabel(item)}</Text>

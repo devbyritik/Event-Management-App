@@ -1,14 +1,15 @@
 // ID cards of an event (id = event id): Participants, Volunteers and Teachers.
-//  • The organiser / Organisation Admin chooses Vertical or Horizontal, one of 3 designs for it
-//    and a colour theme for the event. Cards carry the organisation's logo.
+//  • The Organisation Admin (or a System Admin) chooses Vertical or Horizontal, one of 3 designs
+//    for it and a colour theme, and can let teachers of the event team do it too.
+//    Everyone else only sees the finished cards and downloads them.
 //  • Live preview of the selected person's card (the same HTML that is printed).
 //  • Share one card (real ID-card size PDF) or all shown cards (A4 sheets, 9 per page).
 // Open to the people who can see the participants: organiser, the event's Organisation Admin,
-// System Admins and the event team (Teachers / Volunteers — they can't change the design).
+// System Admins and the event team (Teachers / Co-ordinators).
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,7 +20,7 @@ import { canApproveEvent, canCreateEvents, isSysAdmin } from '../../constants/ro
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import { appAlert } from '../../lib/dialog';
-import { isEventCrew } from '../../lib/eventCrew';
+import { canCustomiseIdCards, canManageIdCards, crewOf, isEventCrew } from '../../lib/eventCrew';
 import {
   ID_COLORS, ID_DESIGNS, ID_ROLES, buildIdPeople, colorKeyOf, colorOf, designOf, idCardPreviewHtml, shareIdCards, templateOf,
 } from '../../lib/idCards';
@@ -142,13 +143,14 @@ export default function IdCardsScreen() {
   const [term, setTerm] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
   const [busy, setBusy] = useState(''); // '' | 'all' | person key
-  const [saving, setSaving] = useState(''); // 'design:<key>' | 'color:<key>'
+  const [saving, setSaving] = useState(''); // 'design:<key>' | 'color:<key>' | 'editor:<uid>'
 
   const allowed = !!event && !!user && (isSysAdmin(user.role) || canApproveEvent(user, event)
     || (canCreateEvents(user.role) && event.organizerId === user.uid)
     || isEventCrew(user, event));
-  const canChooseDesign = !!event && !!user && (isSysAdmin(user.role) || canApproveEvent(user, event)
-    || (canCreateEvents(user.role) && event.organizerId === user.uid));
+  const canChooseDesign = canCustomiseIdCards(user, event);
+  const canChooseEditors = canManageIdCards(user, event);
+  const teachers = crewOf(event).filter((s) => s.kind === 'teacher');
 
   useEffect(() => {
     if (!eventId) return undefined;
@@ -230,6 +232,21 @@ export default function IdCardsScreen() {
   };
   const chooseTemplate = (key) => key !== template && saveChoice('idCardTemplate', key, `design:${key}`);
   const chooseColor = (key) => key !== colorKey && saveChoice('idCardColor', key, `color:${key}`);
+  // Let a teacher of the event team customise the cards, or take that back.
+  const toggleEditor = async (uid) => {
+    if (!canChooseEditors || saving) return;
+    setSaving(`editor:${uid}`);
+    try {
+      const on = (event.idCardEditors || []).includes(uid);
+      await updateDoc(doc(db, 'events', eventId), { idCardEditors: on ? arrayRemove(uid) : arrayUnion(uid) });
+    } catch (e) {
+      appAlert('Error', e?.code === 'permission-denied'
+        ? 'Could not change who can customise the ID cards. Make sure the latest Firestore rules are published.'
+        : 'Could not change who can customise the ID cards. ' + e.message);
+    } finally {
+      setSaving('');
+    }
+  };
   // Switching Vertical / Horizontal keeps the design in the same position of the other row.
   const chooseOrientation = (o) => {
     if (o === orientation) return;
@@ -286,18 +303,18 @@ export default function IdCardsScreen() {
     );
   };
 
-  const listHeader = (
-    <View>
+  // Design, colour and who may change them — not shown to people who can only download.
+  const designOptions = !canChooseDesign ? null : (
+    <>
       <View style={styles.designHead}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Card design</Text>
-          {canChooseDesign ? null : <Text style={styles.designNote} numberOfLines={1}>Chosen by the organiser</Text>}
         </View>
       <View style={styles.orientRow}>
         {ORIENTATIONS.map((o) => {
           const on = o.value === orientation;
           return (
-            <TouchableOpacity key={o.value} style={[styles.orient, on && styles.orientOn]} onPress={() => chooseOrientation(o.value)} disabled={!canChooseDesign || !!saving} activeOpacity={0.85}>
+            <TouchableOpacity key={o.value} style={[styles.orient, on && styles.orientOn]} onPress={() => chooseOrientation(o.value)} disabled={!!saving} activeOpacity={0.85}>
               <Ionicons name={o.icon} size={16} color={on ? '#fff' : Brand.textMuted} />
               <Text style={[styles.orientText, on && { color: '#fff' }]}>{o.label}</Text>
             </TouchableOpacity>
@@ -309,7 +326,7 @@ export default function IdCardsScreen() {
         {ID_DESIGNS.filter((d) => d.orientation === orientation).map((t) => {
           const on = t.key === template;
           return (
-            <TouchableOpacity key={t.key} style={[styles.tpl, on && styles.tplOn]} onPress={() => chooseTemplate(t.key)} disabled={!canChooseDesign || !!saving} activeOpacity={0.85}>
+            <TouchableOpacity key={t.key} style={[styles.tpl, on && styles.tplOn]} onPress={() => chooseTemplate(t.key)} disabled={!!saving} activeOpacity={0.85}>
               <View style={styles.thumbWrap}>
                 <DesignThumb design={t} color={color} />
                 {saving === `design:${t.key}` ? <View style={styles.thumbBadge}><ActivityIndicator size="small" color={Brand.primary} /></View>
@@ -327,7 +344,7 @@ export default function IdCardsScreen() {
         {ID_COLORS.map((c) => {
           const on = c.key === colorKey;
           return (
-            <TouchableOpacity key={c.key} onPress={() => chooseColor(c.key)} disabled={!canChooseDesign || !!saving} activeOpacity={0.85}
+            <TouchableOpacity key={c.key} onPress={() => chooseColor(c.key)} disabled={!!saving} activeOpacity={0.85}
               style={[styles.colorRing, on && { borderColor: c.a }]} accessibilityLabel={`${c.name} colour`}>
               <LinearGradient colors={[c.a, c.b, c.c]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.colorDot}>
                 {saving === `color:${c.key}` ? <ActivityIndicator size="small" color="#fff" /> : on ? <Ionicons name="checkmark" size={16} color="#fff" /> : null}
@@ -337,7 +354,38 @@ export default function IdCardsScreen() {
         })}
       </View>
 
-      {!org.logoURL && (
+      {canChooseEditors && !!event.orgId && (
+        <>
+          <Text style={[styles.sectionLabel, { marginTop: 12 }]}>Teachers who can customise</Text>
+          {teachers.length ? (
+            <View style={styles.editors}>
+              {teachers.map((t) => {
+                const on = (event.idCardEditors || []).includes(t.uid);
+                return (
+                  <TouchableOpacity key={t.uid} onPress={() => toggleEditor(t.uid)} disabled={!!saving} style={[styles.editor, on && styles.editorOn]} activeOpacity={0.8}
+                    accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={`${t.name || 'Teacher'} can customise ID cards`}>
+                    {saving === `editor:${t.uid}` ? <ActivityIndicator size="small" color={on ? '#fff' : Brand.primary} />
+                      : <Ionicons name={on ? 'checkmark-circle' : 'add-circle-outline'} size={16} color={on ? '#fff' : Brand.primary} />}
+                    <Text style={[styles.editorText, on && { color: '#fff' }]} numberOfLines={1}>{t.name || 'Teacher'}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
+          <Text style={styles.designNote}>
+            {teachers.length ? 'Tap a teacher to let them change the design and colour. Everyone else can only download the cards.'
+              : 'No teachers on this event yet. The Organisation Admin can add them in Manage Events → event team.'}
+          </Text>
+        </>
+      )}
+    </>
+  );
+
+  const listHeader = (
+    <View>
+      {designOptions}
+
+      {canChooseDesign && !org.logoURL && (
         <View style={[styles.notice, { backgroundColor: Brand.primarySoft }]}>
           <Ionicons name="business-outline" size={16} color={Brand.primary} />
           <Text style={styles.noticeText}>{org.name ? `${org.name} has no logo yet — cards show its initials.` : 'This event has no organisation — cards show initials instead of a logo.'}{org.name ? ' The Organisation Admin can upload one on the organisation page.' : ''}</Text>
@@ -426,7 +474,11 @@ const styles = StyleSheet.create({
   sectionLabel: { fontSize: 14, fontWeight: '800', color: Brand.text, marginBottom: 6, marginLeft: 2 },
   templates: { flexDirection: 'row', gap: 8 },
   designHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  designNote: { fontSize: 11, color: Brand.textSubtle, marginTop: 1, marginLeft: 2 },
+  designNote: { fontSize: 11.5, color: Brand.textSubtle, marginTop: 4, marginLeft: 2, lineHeight: 16 },
+  editors: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  editor: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 7, borderRadius: Radius.pill, borderWidth: 1.2, borderColor: Brand.primaryBorder, backgroundColor: Brand.surface },
+  editorOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },
+  editorText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: Brand.primary },
   orientRow: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.7)', borderRadius: Radius.pill, padding: 3, borderWidth: 1, borderColor: Brand.border },
   orient: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 6, paddingHorizontal: 12, borderRadius: Radius.pill },
   orientOn: { backgroundColor: Brand.primary },

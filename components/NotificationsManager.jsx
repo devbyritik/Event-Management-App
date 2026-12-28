@@ -63,7 +63,9 @@ export default function NotificationsManager({ uid }) {
             title: `🏆 Results are out: ${c.eventName || 'your event'}`,
             body: pos
               ? `${pos.medal} You won ${pos.label}! +${c.points} points. Your certificate is ready.`
-              : `Your participation certificate is ready. +${c.points || 10} points added.`,
+              : c.type === 'coordinator'
+                ? 'Your Event Co-ordinator certificate is ready.'
+                : `Your participation certificate is ready. +${c.points || 10} points added.`,
             data: { kind: 'results', eventId: c.eventId, screen: 'certificates' },
           });
         });

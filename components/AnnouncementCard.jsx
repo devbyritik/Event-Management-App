@@ -61,7 +61,7 @@ export default function AnnouncementCard({ item, now, compact = false, unread = 
               <Text style={styles.meta} numberOfLines={1}>
                 {item.type === 'results' ? timeAgo(item.createdAt, now) : `${item.authorName || 'Staff'} · ${timeAgo(item.createdAt, now)}`}
               </Text>
-              {item.type !== 'results' && (
+              {item.type !== 'results' && item.scope !== 'public' && (
                 <View style={styles.scopePill}>
                   <Ionicons name={audienceIcon(item)} size={11} color={Brand.textSubtle} />
                   <Text style={styles.scopeText} numberOfLines={1}>{audienceLabel(item)}</Text>

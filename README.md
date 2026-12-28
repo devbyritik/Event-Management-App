@@ -24,7 +24,9 @@ It is built with **Expo (React Native)** and **Firebase**, and it targets **Andr
 - ID cards with 6 designs (3 vertical, 3 horizontal) and 8 colour themes per event
 - The organisation's logo, the person's photo and a QR code are printed on each card
 - Export print-ready A4 PDFs of all cards
-- Certificate designer with several templates; participants see theirs under *My Certificates*
+- Upload a certificate (PNG / JPG): the app reads it on the phone with Google ML Kit and fills in the name, team, position and date by itself
+- One design for all, or separate ones for winners, participants and co-ordinators; everyone sees theirs under *My Certificates*
+- Reading certificates needs a development or release build (`npm run dev`), not Expo Go
 
 **Organisations**
 - Organisations with departments and an uploadable logo

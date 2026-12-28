@@ -74,8 +74,8 @@ const ProfileScreen = () => {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: async () => {
         try {
+          // The auth gate in app/_layout.jsx opens the login page as soon as the user is signed out.
           await signOut(auth);
-          router.replace('/(auth)/login');
         } catch (error) {
           console.error('Logout Error:', error);
           appAlert('Logout Failed', 'An error occurred while logging out. Please try again.');
@@ -99,17 +99,8 @@ const ProfileScreen = () => {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
 
-  if (!user) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="person-circle-outline" size={64} color={Brand.borderStrong} />
-        <Text style={styles.centeredText}>No user profile found. Please log in.</Text>
-        <TouchableOpacity onPress={() => router.replace('/(auth)/login')} style={styles.loginButton}>
-          <Text style={styles.loginButtonText}>Go to Login</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
+  // Just logged out: plain background for the moment the login page takes to open.
+  if (!user) return <View style={styles.container} />;
 
   const name = user.fullName || 'User';
   const staff = canCreateEvents(user.role);
@@ -232,9 +223,6 @@ const ProfileScreen = () => {
 
 const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas, padding: 20 },
-  centeredText: { fontSize: 15, color: Brand.textMuted, marginTop: 12 },
-  loginButton: { marginTop: 20, backgroundColor: Brand.primary, paddingVertical: 12, paddingHorizontal: 30, borderRadius: 12 },
-  loginButtonText: { color: Brand.onPrimary, fontSize: 16, fontWeight: '700' },
   container: { flex: 1, backgroundColor: '#F1ECFB' },
 
   // Edit: icon-only round button next to the name

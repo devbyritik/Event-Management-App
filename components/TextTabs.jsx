@@ -29,7 +29,7 @@ export default function TextTabs({ options, value, onChange, style, contentStyle
               <Text style={[styles.text, on && styles.textOn]} numberOfLines={1}>{o.label}</Text>
               {o.count != null ? (
                 alert ? (
-                  <View style={styles.dot}><Text style={styles.dotText}>{o.count > 99 ? '99+' : o.count}</Text></View>
+                  <View style={styles.dot}><Text style={styles.dotText} allowFontScaling={false}>{o.count > 99 ? '99+' : o.count}</Text></View>
                 ) : (
                   <Text style={[styles.count, on && styles.countOn]}>{o.count > 99 ? '99+' : o.count}</Text>
                 )
@@ -46,16 +46,17 @@ export default function TextTabs({ options, value, onChange, style, contentStyle
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   row: { gap: 22, paddingHorizontal: 20, alignItems: 'flex-end' },
-  labelRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  labelRow: { flexDirection: 'row', alignItems: 'center', minHeight: 20 },
   text: { fontSize: 14.5, fontWeight: '600', color: '#8A86A0' },
   textOn: { color: Brand.primary, fontWeight: '800' },
-  count: { fontSize: 12, fontWeight: '700', color: '#A9A5BD', marginLeft: 4, marginTop: 1 },
+  count: { fontSize: 12, fontWeight: '700', color: '#A9A5BD', marginLeft: 4 },
   countOn: { color: Brand.primary },
+  // Stays inside the row: the ScrollView clips anything above it.
   dot: {
-    minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, marginLeft: 3, marginTop: -4,
+    minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, marginLeft: 5,
     backgroundColor: '#E5383B', alignItems: 'center', justifyContent: 'center',
   },
-  dotText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
+  dotText: { color: '#FFFFFF', fontSize: 10.5, lineHeight: 14, fontWeight: '800', textAlign: 'center', includeFontPadding: false },
   line: { height: 3, borderRadius: 2, marginTop: 7, backgroundColor: 'transparent' },
   lineOn: { backgroundColor: Brand.primary },
 });

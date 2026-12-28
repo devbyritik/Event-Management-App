@@ -1,7 +1,7 @@
 // Event team sheet — the Organisation Admin chooses which members of the organisation run
 // the event's internal work: Teachers (faculty in charge) and Volunteers.
 // Everyone picked here can open the event in Manage Events, see / export participants and
-// scan QR tickets. See lib/eventCrew.js.
+// scan QR tickets. Someone registered as a participant can't be added. See lib/eventCrew.js.
 import { Ionicons } from '@expo/vector-icons';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
@@ -9,7 +9,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pre
 import { Brand, Radius } from '../constants/brand';
 import { roleMeta } from '../constants/roles';
 import { db } from '../firebaseConfig';
-import { CREW_KINDS, CREW_MAX, crewOf, saveEventCrew } from '../lib/eventCrew';
+import { CREW_KINDS, CREW_MAX, crewOf, loadParticipantIds, saveEventCrew } from '../lib/eventCrew';
 import { appAlert } from '../lib/dialog';
 import Avatar from './Avatar';
 
@@ -18,6 +18,7 @@ const KIND_ORDER = ['teacher', 'volunteer'];
 export default function EventCrewSheet({ event, onClose }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(!!event.orgId);
+  const [participants, setParticipants] = useState(() => new Set()); // uids registered for the event
   const [saving, setSaving] = useState(false);
   const [term, setTerm] = useState('');
   const [show, setShow] = useState('all'); // all | teacher | volunteer
@@ -29,14 +30,21 @@ export default function EventCrewSheet({ event, onClose }) {
   useEffect(() => {
     let alive = true;
     if (!event.orgId) return undefined;
-    getDocs(query(collection(db, 'users'), where('orgId', '==', event.orgId)))
-      .then((snap) => {
+    Promise.all([
+      getDocs(query(collection(db, 'users'), where('orgId', '==', event.orgId))),
+      loadParticipantIds(event.id),
+    ])
+      .then(([snap, registered]) => {
         if (!alive) return;
+        setParticipants(registered);
         const rows = snap.docs
           .map((d) => ({ uid: d.id, ...d.data() }))
           .filter((m) => m.orgId === event.orgId && !['sysadmin', 'admin'].includes(m.role));
         rows.sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
         setMembers(rows);
+        // Someone who has left the organisation can't stay on the team.
+        const ids = new Set(rows.map((m) => m.uid));
+        setCrew((prev) => Object.fromEntries(Object.entries(prev).filter(([uid]) => ids.has(uid))));
       })
       .catch((e) => {
         console.error('Load members failed:', e);
@@ -44,7 +52,7 @@ export default function EventCrewSheet({ event, onClose }) {
       })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [event.orgId]);
+  }, [event.orgId, event.id]);
 
   const counts = useMemo(() => {
     const list = Object.values(crew);
@@ -81,8 +89,21 @@ export default function EventCrewSheet({ event, onClose }) {
   const save = async () => {
     setSaving(true);
     try {
+      // Someone may have registered while this sheet was open.
+      const before = new Set(crewOf(event).map((s) => s.uid));
+      const added = Object.values(crew).filter((s) => !before.has(s.uid));
+      if (added.length) {
+        const registered = await loadParticipantIds(event.id);
+        const clash = added.filter((s) => registered.has(s.uid));
+        if (clash.length) {
+          setParticipants(registered);
+          setCrew((prev) => Object.fromEntries(Object.entries(prev).filter(([uid]) => !clash.some((s) => s.uid === uid))));
+          appAlert('Already a participant', `${clash.map((s) => s.name || 'A member').join(', ')} registered for this event, so they were not added to the team. Check the list and save again.`, undefined, { type: 'warning' });
+          return;
+        }
+      }
       const list = Object.values(crew).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name));
-      await saveEventCrew(event.id, list);
+      await saveEventCrew(event.id, list, event.idCardEditors);
       onClose();
       appAlert('Event team saved', total
         ? `${counts.teacher} teacher${counts.teacher !== 1 ? 's' : ''} and ${counts.volunteer} event co-ordinator${counts.volunteer !== 1 ? 's' : ''} can now manage "${event.title}" — participants, exports and QR check-in.`
@@ -97,15 +118,17 @@ export default function EventCrewSheet({ event, onClose }) {
   const renderMember = ({ item: m }) => {
     const picked = crew[m.uid]?.kind;
     const meta = [roleMeta(m.role).label, m.department].filter(Boolean).join(' · ');
+    const isParticipant = participants.has(m.uid);
     return (
       <View style={[styles.member, picked && styles.memberPicked]}>
         <Avatar name={m.fullName} id={m.uid} size={36} />
         <View style={styles.memberBody}>
           <Text style={styles.memberName} numberOfLines={1}>{m.fullName || 'Member'}</Text>
           <Text style={styles.memberMeta} numberOfLines={1}>{meta}</Text>
+          {isParticipant ? <Text style={styles.memberNote} numberOfLines={1}>Registered as participant</Text> : null}
         </View>
         <View style={styles.kindRow}>
-          {KIND_ORDER.map((k) => {
+          {(isParticipant && !picked ? [] : KIND_ORDER).map((k) => {
             const on = picked === k;
             const look = CREW_KINDS[k];
             return (
@@ -127,7 +150,7 @@ export default function EventCrewSheet({ event, onClose }) {
   };
 
   const FILTERS = [
-    { value: 'all', label: `Everyone (${Math.max(0, members.length - (members.some((m) => m.uid === event.organizerId) ? 1 : 0))})` },
+    { value: 'all', label: `All members (${Math.max(0, members.length - (members.some((m) => m.uid === event.organizerId) ? 1 : 0))})` },
     { value: 'teacher', label: `Teachers (${counts.teacher})` },
     { value: 'volunteer', label: `Co-ordinators (${counts.volunteer})` },
   ];
@@ -218,6 +241,7 @@ const styles = StyleSheet.create({
   memberBody: { flex: 1, marginLeft: 10, marginRight: 6 },
   memberName: { fontSize: 14.5, fontWeight: '700', color: Brand.text },
   memberMeta: { fontSize: 12, color: Brand.textSubtle, marginTop: 1 },
+  memberNote: { fontSize: 11.5, fontWeight: '700', color: Brand.warning, marginTop: 1 },
   kindRow: { flexDirection: 'row', gap: 5 },
   kindChip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 5, borderRadius: Radius.pill, borderWidth: 1.2, borderColor: Brand.border, backgroundColor: Brand.surface },
   kindText: { fontSize: 11, fontWeight: '800' },

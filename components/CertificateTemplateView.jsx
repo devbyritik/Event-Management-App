@@ -1,5 +1,5 @@
 // Draws a certificate design with the participant's details on top.
-// Used for the live preview in the designer and in My Certificates.
+// Used for previews (upload, Publish Results) and in My Certificates.
 // The same layout maths is used for the PDF (lib/certificatePdf.js), so what you
 // see is what you download.
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
@@ -10,12 +10,18 @@ const fontFamily = (font) => {
   return Platform.select({ ios: 'Helvetica Neue', android: 'sans-serif', default: 'Helvetica, Arial, sans-serif' });
 };
 
-export default function CertificateTemplateView({ template, values, width, selected, highlight = false, children }) {
+export default function CertificateTemplateView({ template, values, width }) {
   const W = width;
   const H = template.height && template.width ? (W * template.height) / template.width : W * 0.707;
   return (
     <View style={{ width: W, height: H, overflow: 'hidden', backgroundColor: '#fff' }}>
       <Image source={{ uri: template.uri }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
+      {FIELD_ORDER.map((key) => {
+        const f = template.fields[key];
+        if (!f?.enabled || !f.cover) return null;
+        const c = f.cover;
+        return <View key={`cover-${key}`} style={{ position: 'absolute', left: c.x * W, top: c.y * H, width: c.w * W, height: c.h * H, backgroundColor: c.color }} />;
+      })}
       {FIELD_ORDER.map((key) => {
         const f = template.fields[key];
         if (!f || !f.enabled) return null;
@@ -24,7 +30,6 @@ export default function CertificateTemplateView({ template, values, width, selec
         const size = fittedSize(text, f, W);
         const lineH = size * 1.25;
         const box = fieldBox(f, W);
-        const isSel = selected === key;
         return (
           <View
             key={key}
@@ -32,8 +37,6 @@ export default function CertificateTemplateView({ template, values, width, selec
             style={[
               styles.field,
               { left: box.left, width: box.width, top: f.y * H - lineH / 2, height: lineH },
-              highlight && styles.fieldOutline,
-              isSel && styles.fieldSelected,
             ]}
           >
             <Text
@@ -53,13 +56,10 @@ export default function CertificateTemplateView({ template, values, width, selec
           </View>
         );
       })}
-      {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   field: { position: 'absolute', justifyContent: 'center' },
-  fieldOutline: { borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(79,70,229,0.45)' },
-  fieldSelected: { borderWidth: 2, borderStyle: 'solid', borderColor: '#4F46E5', backgroundColor: 'rgba(79,70,229,0.08)' },
 });
