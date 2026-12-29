@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, DeepGradient, Radius } from '../constants/brand';
 import { certificateMeta, formatDate, toDate } from '../constants/rewards';
@@ -45,7 +45,7 @@ function CertificatePreview({ cert }) {
 }
 
 // Shows the event's certificate design with this person's details.
-function CertificateViewer({ cert }) {
+function CertificateViewer({ cert, fit }) {
   const { width } = useWindowDimensions();
   const [state, setState] = useState({ id: null, template: null, failed: false, missing: false });
 
@@ -69,7 +69,7 @@ function CertificateViewer({ cert }) {
   if (state.id !== cert.id || !state.template) {
     return <View style={styles.viewerLoading}><ActivityIndicator color="#fff" /><Text style={styles.viewerLoadingText}>Loading certificate…</Text></View>;
   }
-  const w = Math.min(width - 32, 640);
+  const w = Platform.OS === 'web' && fit ? fit : Math.min(width - 32, 640);
   return (
     <View style={styles.customWrap}>
       <CertificateTemplateView template={state.template} values={valuesForCertificate(cert, state.template.fields)} width={w} />
@@ -150,6 +150,18 @@ export default function MyCertificatesScreen() {
     : filter === 'participation' ? certificates.filter((c) => !c.position && c.type !== 'coordinator')
       : filter === 'coordinator' ? certificates.filter((c) => c.type === 'coordinator')
         : certificates;
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const CertificatesWeb = require('../web/Certificates').default;
+    return (
+      <CertificatesWeb
+        all={certificates} items={shown} loading={loading} filter={filter} setFilter={setFilter} wins={wins} coordinated={coordinated} points={points}
+        busy={busy} selected={selected} setSelected={setSelected} onDownload={handleDownload} onShare={handleShare}
+        viewer={(cert, fit) => <CertificateViewer cert={cert} fit={fit} />}
+      />
+    );
+  }
 
   const renderItem = ({ item }) => {
     const m = certificateMeta(item);

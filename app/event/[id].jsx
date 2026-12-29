@@ -331,6 +331,25 @@ const EventDetailScreen = () => {
     );
   };
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const EventDetailsWeb = require('../../web/EventDetails').default;
+    return (
+      <EventDetailsWeb
+        user={user} event={event} loading={loading} ended={ended} started={started} left={spotsLeft(event)}
+        isRegistered={isRegistered} isRegistering={isRegistering} myRegId={myRegId} myActivities={myActivities}
+        blocked={registrationClosed || full || onCrew}
+        registerLabel={onCrew ? 'You are on the event team' : ended ? 'Registration closed' : started ? 'Registration closed, event is live' : full ? 'Event full' : 'Register for event'}
+        onRegister={handleRegisterPress} canPublish={canPublish} hasCertificate={hasCertificate}
+        offered={offered} multiActivity={multiActivity} activityOpen={activityOpen} activityPick={activityPick} activityError={activityError}
+        toggleActivity={toggleActivity} confirmActivities={confirmActivities} closeActivities={() => setActivityOpen(false)}
+        teamOpen={isTeamModalVisible} closeTeams={() => setIsTeamModalVisible(false)} userTeams={userTeams} memberOnlyTeams={memberOnlyTeams}
+        registerTeam={(t) => handleRegistration(t)}
+        createTeam={() => { setIsTeamModalVisible(false); reopenTeamPicker.current = true; router.push({ pathname: '/createTeam', params: teamScreenParams() }); }}
+      />
+    );
+  }
+
   const header = (
     <Stack.Screen options={{ ...HeaderOptions, title: loading ? '' : (event?.title || 'Event Details') }} />
   );

@@ -244,6 +244,22 @@ export default function AnnouncementsScreen() {
     ]);
   };
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const AnnouncementsWeb = require('../web/Announcements').default;
+    return (
+      <AnnouncementsWeb
+        items={shown} all={items} loading={loading} error={error} now={now} filter={filter} setFilter={setFilter}
+        unreadCount={unreadCount} isUnread={isUnread} markRead={(id) => markRead(id, feedIds)} canPost={canPost}
+        onNew={() => setComposerOpen(true)} onMarkAll={confirmMarkAll} openTarget={openTarget}
+        canDelete={(a) => !a.auto && canDeleteAnnouncement(user, a)} onDelete={confirmDelete}
+        onAccept={acceptInvite} onDecline={declineInvite} busy={inviteBusy}
+      >
+        {canPost ? <Composer visible={composerOpen} onClose={() => setComposerOpen(false)} user={user} /> : null}
+      </AnnouncementsWeb>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       {loading ? (

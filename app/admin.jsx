@@ -10,7 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { collection, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
 import FeatureToggle from '../components/FeatureToggle';
@@ -322,6 +322,20 @@ function ManageRoles({ me }) {
     setEditing(u);
   };
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { AdminUsersWeb } = require('../web/Admin');
+    return (
+      <AdminUsersWeb
+        sys={sys} meId={me.uid} myOrg={myOrg} canCreate={creatableRoles(myRole).length > 0} search={search} setSearch={setSearch} onSearch={handleSearch} searching={searching}
+        results={results} clearResults={() => { setResults(null); setSearch(''); }} people={filteredStaff} total={staff.length} loading={loadingStaff}
+        roleFilter={roleFilter} setRoleFilter={setRoleFilter} canEdit={canEdit} onEdit={openEditor}
+      >
+        {editing ? <RoleDialog target={editing} me={me} sysAdminCount={sysAdminCount} onClose={(changed) => { if (changed && results) handleSearch(); setEditing(null); }} /> : null}
+      </AdminUsersWeb>
+    );
+  }
+
   const renderRow = (u, i) => {
     const editable = canEdit(u);
     return (
@@ -515,6 +529,20 @@ export default function AdminPanelScreen() {
       ]
     );
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { AdminWeb } = require('../web/Admin');
+    return (
+      <AdminWeb
+        allowed={allowed} sub={sys ? 'Approvals, users and roles' : user?.orgName || 'Your organisation'} tab={tab} setTab={setTab} count={actionableCount} noOrg={noOrg}
+        loading={loading} events={sortedPending} canApprove={(e) => canApproveEvent(user, e)} onOpen={(e) => router.push(`/event/${e.id}`)}
+        onReject={(e) => handleApproval(e, 'rejected')} onApprove={(e) => handleApproval(e, 'approved')} users={allowed ? <ManageRoles me={user} /> : null}
+      >
+        {approving ? <ApproveSheet event={approving} me={user} onClose={() => setApproving(null)} /> : null}
+      </AdminWeb>
+    );
+  }
 
   if (!allowed) {
     return (

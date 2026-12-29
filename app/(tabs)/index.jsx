@@ -13,7 +13,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import AnnouncementCard from '../../components/AnnouncementCard';
 import FeaturedEventCard from '../../components/FeaturedEventCard';
 import { ProfileAvatar } from '../../components/ProfilePhoto';
@@ -174,7 +174,8 @@ export default function HomeScreen() {
     const ended = registrations
       .filter((r) => eventStatus(r, now).ended)
       .sort((a, b) => (toDate(b.eventEndDate)?.getTime() ?? 0) - (toDate(a.eventEndDate)?.getTime() ?? 0));
-    return [...upcoming, ...ended].slice(0, 8);
+    const all = [...upcoming, ...ended];
+    return Platform.OS === 'web' ? all : all.slice(0, 8); // the website shows them in pages
   }, [registrations, upcoming, now]);
 
   // Bell badge = unread announcements (synced across devices, see lib/readState.js).
@@ -222,6 +223,20 @@ export default function HomeScreen() {
       </TouchableOpacity>
     );
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const HomeWeb = require('../../web/Home').default;
+    return (
+      <HomeWeb
+        user={user} now={now} greeting={`${greetingFor(new Date(now).getHours())}, ${firstName}`}
+        featured={featuredEvents} loadingFeatured={loadingFeatured}
+        upNext={upNext} upNextStatus={upNextStatus} myEvents={myEvents} eventStatus={eventStatus}
+        announcements={announcements} loadingAnnouncements={loadingAnnouncements}
+        isUnread={isUnread} unreadCount={unreadCount} openFeedItem={openFeedItem} canPost={canPost}
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>

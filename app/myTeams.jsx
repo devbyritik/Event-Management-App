@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../components/Avatar';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -115,6 +115,12 @@ export default function MyTeamsScreen() {
       },
     ], { type: 'danger' });
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const MyTeamsWeb = require('../web/MyTeams').default;
+    return <MyTeamsWeb uid={uid} teams={teams} invites={invites} loading={loading} busyId={busyId} accept={accept} decline={confirmDecline} remove={confirmDelete} leave={confirmLeave} />;
+  }
 
   if (loading) {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;

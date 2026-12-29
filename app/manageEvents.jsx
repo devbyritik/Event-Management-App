@@ -13,7 +13,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import EventCrewSheet from '../components/EventCrewSheet';
 import TextTabs from '../components/TextTabs';
@@ -180,6 +180,31 @@ export default function ManageEventsScreen() {
       { text: 'Excel (.xlsx)', onPress: () => runExport(e, 'xlsx') },
     ], { type: 'info' });
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const ManageEventsWeb = require('../web/ManageEvents').default;
+    const title = (v) => ({ active: 'Active', results: 'Needs results', pending: 'Pending', featured: 'Featured', completed: 'Completed', all: 'All' }[v]);
+    return (
+      <ManageEventsWeb
+        state={noOrg ? 'no' : loading ? 'loading' : allowed ? 'ok' : 'no'}
+        message={noOrg ? 'Your account is not linked to an organisation yet. Ask the System Admin to assign you to one.' : 'Only Heads, Admins and event teams (teachers and event co-ordinators) can manage events.'}
+        events={lists[filter]} filter={filter} setFilter={setFilter} creator={creator} user={user} now={now}
+        sub={sys ? 'All events on the platform' : orgAdmin ? `All events of ${user?.orgName || 'your organisation'}` : creator ? 'Events you created or help run' : 'Events you help run'}
+        tabs={['active', 'results', 'pending', ...(isApprover ? ['featured'] : []), 'completed', 'all'].map((v) => ({ value: v, label: title(v), count: lists[v].length, alert: v === 'results' || v === 'pending' }))}
+        emptyText={{ active: 'No upcoming or live events', results: 'No ended events are waiting for results', pending: 'Nothing is waiting for approval', featured: 'No featured events right now', completed: 'No events with published results yet', all: 'No events yet' }[filter]}
+        propsFor={(item) => ({
+          sys, isApprover, canApprove: canApproveEvent(user, item), canFeature: canFeature(item), fullAccess: runsFully(item), needsResults: needsResults(item), exporting: exportingId === item.id,
+          onOpen: () => router.push(`/event/${item.id}`), onToggleFeatured: () => toggleFeatured(item), onToggleVisibility: () => toggleVisibility(item),
+          onRaiseLimit: () => setLimitFor(item), onEditTeam: () => setCrewFor(item), onPublish: () => router.push(`/results/${item.id}`),
+          onParticipants: () => router.push(`/participants/${item.id}`), onScan: () => router.push(`/scanTickets/${item.id}`), onExport: () => askExport(item), onIdCards: () => router.push(`/idCards/${item.id}`),
+        })}
+      >
+        {crewFor ? <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} /> : null}
+        {limitFor ? <RaiseLimitSheet event={limitFor} onClose={() => setLimitFor(null)} /> : null}
+      </ManageEventsWeb>
+    );
+  }
 
   if (noOrg) {
     return <View style={styles.centered}><Text style={styles.emptyText}>Your account is not linked to an organisation yet. Ask the System Admin to assign you to one.</Text></View>;

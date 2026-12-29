@@ -91,6 +91,10 @@ export default function TicketsScreen() {
     ref.toDataURL(async (base64) => {
       try {
         const name = `ticket-${(ticket.teamName || ticket.holderName).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30) || 'member'}.png`;
+        if (Platform.OS === 'web') {
+          require('../../lib/webFiles').saveBase64(base64, name, 'image/png');
+          return;
+        }
         const file = new File(Paths.cache, name);
         if (file.exists) file.delete();
         file.create();
@@ -101,6 +105,17 @@ export default function TicketsScreen() {
       }
     });
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const TicketWeb = require('../../web/Ticket').default;
+    return (
+      <TicketWeb
+        user={user} ready={regLoaded && !(registration && loading)} registration={registration} event={event} tickets={tickets} secrets={secrets}
+        ended={ended} generating={generating} genFailed={genFailed} retry={retry} qrRefs={qrRefs} onShare={shareQr}
+      />
+    );
+  }
 
   if (!regLoaded || (registration && loading)) {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;

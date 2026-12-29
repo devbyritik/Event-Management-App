@@ -136,6 +136,16 @@ export default function OrganizationsScreen() {
     return orgs.filter((o) => !q || `${o.name} ${o.city || ''} ${o.type || ''}`.toLowerCase().includes(q));
   }, [orgs, search]);
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { OrganisationsWeb } = require('../web/Organisations');
+    return (
+      <OrganisationsWeb allowed={isSysAdmin(user?.role)} orgs={orgs} items={filtered} loading={loading} search={search} setSearch={setSearch} onNew={() => setCreating(true)} onOpen={(id) => router.push(`/organization/${id}`)}>
+        {creating ? <CreateOrgSheet existing={orgs} me={user} onClose={(id) => { setCreating(false); if (id) router.push(`/organization/${id}`); }} /> : null}
+      </OrganisationsWeb>
+    );
+  }
+
   if (!isSysAdmin(user?.role)) {
     return (
       <View style={styles.centered}>

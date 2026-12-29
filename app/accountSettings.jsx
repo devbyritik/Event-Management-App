@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import DepartmentPicker from '../components/DepartmentPicker';
 import RoleBadge from '../components/RoleBadge';
 import { Brand, Radius } from '../constants/brand';
@@ -108,7 +108,7 @@ const AccountSettingsScreen = () => {
         <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
             {/* No header bar: the screen has its own compact top row. */}
             <Stack.Screen options={{ headerShown: false }} />
-            <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            {Platform.OS !== 'web' && <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
 
             {/* ---------- Top row ---------- */}
             <View style={styles.topRow}>
@@ -260,7 +260,7 @@ const AccountSettingsScreen = () => {
 };
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#F1ECFB' },
+    container: { flex: 1, backgroundColor: Platform.OS === 'web' ? Brand.canvas : '#F1ECFB' },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Brand.canvas },
 
     // Top row
@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
     listAction: { fontSize: 13.5, fontWeight: '700', color: Brand.primary },
 
     // Save
-    footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
+    footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: Platform.OS === 'web' ? Brand.canvas : 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
     saveButton: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 14, elevation: 6 },
     saveInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 18 },
     saveButtonText: { color: Brand.onPrimary, fontSize: 16.5, fontWeight: '800' },

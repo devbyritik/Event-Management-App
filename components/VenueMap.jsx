@@ -3,10 +3,10 @@
 // "Map unavailable" state with Retry when offline, and rebuilds itself if the WebView crashes.
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand, Radius } from '../constants/brand';
-import { formatCoords, mapHtml, mapSource } from '../lib/places';
+import { mapHtml, mapSource } from '../lib/places';
+import WebView from './MapWebView';
 
 export default function VenueMap({ geo, height = 160, onPress, style }) {
   const { lat, lng } = geo;
@@ -25,40 +25,33 @@ export default function VenueMap({ geo, height = 160, onPress, style }) {
 
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={[styles.wrap, { height }, style]}>
-      {Platform.OS === 'web' ? (
-        <View style={styles.center}>
-          <Ionicons name="map" size={26} color={Brand.primary} />
-          <Text style={styles.note}>{formatCoords(lat, lng)}</Text>
-        </View>
-      ) : (
-        // pointerEvents none: the page keeps scrolling over the map; taps go to onPress.
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <WebView
-            key={status.key}
-            ref={webRef}
-            source={mapSource(html)}
-            originWhitelist={['*']}
-            javaScriptEnabled
-            cacheEnabled
-            scrollEnabled={false}
-            setSupportMultipleWindows={false}
-            onMessage={onMessage}
-            onError={() => setStatus((s) => ({ ...s, value: 'offline', for: `${lat},${lng}` }))}
-            onRenderProcessGone={rebuild}
-            onContentProcessDidTerminate={rebuild}
-            style={styles.map}
-            containerStyle={styles.map}
-          />
-        </View>
-      )}
+      {/* pointerEvents none: the page keeps scrolling over the map; taps go to onPress. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <WebView
+          key={status.key}
+          ref={webRef}
+          source={mapSource(html)}
+          originWhitelist={['*']}
+          javaScriptEnabled
+          cacheEnabled
+          scrollEnabled={false}
+          setSupportMultipleWindows={false}
+          onMessage={onMessage}
+          onError={() => setStatus((s) => ({ ...s, value: 'offline', for: `${lat},${lng}` }))}
+          onRenderProcessGone={rebuild}
+          onContentProcessDidTerminate={rebuild}
+          style={styles.map}
+          containerStyle={styles.map}
+        />
+      </View>
 
-      {Platform.OS !== 'web' && current === 'loading' ? (
+      {current === 'loading' ? (
         <View style={styles.overlay} pointerEvents="none">
           <ActivityIndicator color={Brand.primary} />
         </View>
       ) : null}
 
-      {Platform.OS !== 'web' && current === 'offline' ? (
+      {current === 'offline' ? (
         <View style={styles.overlay}>
           <Ionicons name="cloud-offline-outline" size={22} color={Brand.textSubtle} />
           <Text style={styles.note}>Map unavailable offline</Text>

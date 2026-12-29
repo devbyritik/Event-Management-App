@@ -251,6 +251,20 @@ export default function ChatScreen() {
 
   const subtitle = [other.role && other.role !== 'user' ? roleMeta(other.role).label : null, other.orgName || null].filter(Boolean).join(' · ');
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { ChatWeb } = require('../../web/Messages');
+    return (
+      <ChatWeb
+        id={conversationId} uid={uid} other={other} otherUid={otherUid} subtitle={subtitle} conversation={conversation}
+        messages={messages} loading={loading} hasMore={hasMore} loadMore={() => setCount((c) => c + PAGE)}
+        menuActions={menuActions} now={now} dayLabel={dayLabel} nameOfSender={nameOfSender}
+        replyTo={editing ? null : replyTo} cancelReply={() => setReplyTo(null)} editing={editing} cancelEdit={cancelEdit}
+        text={text} setText={setText} submit={submit} busy={busy} max={MESSAGE_MAX}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       {/* Pastel canvas (same as Home): lavender → pink → soft blue, peach glow top-right. */}

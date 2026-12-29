@@ -3,7 +3,7 @@
 // when publishing results for any event.
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, FlatList, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { formatDate } from '../constants/rewards';
@@ -14,6 +14,12 @@ export default function CertificateDesignsScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const { items, loading, error } = useTemplates(user);
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const CertificateDesignsWeb = require('../web/CertificateDesigns').default;
+    return <CertificateDesignsWeb user={user} allowed={canManageDesigns(user)} items={items} loading={loading} error={error} />;
+  }
 
   if (!canManageDesigns(user)) {
     return (

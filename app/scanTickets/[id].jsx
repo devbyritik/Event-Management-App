@@ -73,6 +73,18 @@ export default function ScanTicketsScreen() {
     }
   };
 
+  // Website: the computer's camera, or a picture of the ticket (see web/).
+  if (Platform.OS === 'web') {
+    const ScanTicketsWeb = require('../../web/ScanTickets').default;
+    const style = result ? RESULT_STYLE[result.code] || RESULT_STYLE.fake : null;
+    return (
+      <ScanTicketsWeb
+        state={!loaded ? 'loading' : event && allowed ? 'ok' : 'no'} event={event} busy={busy} result={result} look={style}
+        admitted={admitted} onScanned={onScanned} onNext={() => setResult(null)}
+      />
+    );
+  }
+
   const header = <Stack.Screen options={{ ...HeaderOptions, title: 'Scan Tickets' }} />;
 
   if (!loaded || !permission) {

@@ -7,7 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
 import RoleBadge from '../../components/RoleBadge';
@@ -132,6 +132,18 @@ export default function OrganizationScreen() {
       },
     ]);
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { OrganisationWeb } = require('../../web/Organisations');
+    return (
+      <OrganisationWeb
+        org={org} sys={sys} canEdit={canEditDepts} members={members} staff={staff} userCount={userCount} departments={departments}
+        newDept={newDept} setNewDept={setNewDept} addDept={addDept} removeDept={removeDept} busy={busy}
+        logoBusy={logoBusy} changeLogo={changeLogo} deleteLogo={deleteLogo} saveType={(t) => t !== org.type && save({ type: t })} removeOrg={removeOrg}
+      />
+    );
+  }
 
   if (!org) {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;

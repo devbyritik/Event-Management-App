@@ -9,7 +9,7 @@ import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
@@ -269,6 +269,18 @@ export default function EventsScreen() {
     { value: 'week', label: 'This week', count: whenCount('week') },
     { value: 'featured', label: 'Featured', count: whenCount('featured') },
   ];
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const DiscoverWeb = require('../../web/Discover').default;
+    return (
+      <DiscoverWeb
+        events={filteredEvents} loading={loading} now={now} when={when} setWhen={setWhen} tabs={whenTabs}
+        filters={sheet} setFilters={setSheet} defaults={DEFAULT_SHEET} active={anyActive} clearAll={clearAll}
+        search={searchQuery} setSearch={setSearchQuery} hasOrg={!!myOrg} orgName={user?.orgName} staff={staff}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>

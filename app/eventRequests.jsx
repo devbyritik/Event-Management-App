@@ -10,7 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import TextTabs from '../components/TextTabs';
 import { Brand, Radius, Shadow } from '../constants/brand';
@@ -121,6 +121,19 @@ export default function EventRequestsScreen() {
       setBusy(false);
     }
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const EventRequestsWeb = require('../web/EventRequests').default;
+    return (
+      <EventRequestsWeb
+        loading={loading} reviewer={reviewer} items={visible} filter={filter} setFilter={setFilter} counts={counts} myOrg={myOrg}
+        blocked={!headWithoutDept ? '' : isOrgAdmin(role) ? 'Your account is not linked to an organisation yet. Ask the System Admin to assign you to one.' : 'Your organisation or department is not set. Ask your Organisation Admin to set it.'}
+        sub={!reviewer ? 'Ideas pitched to your Department Head' : sys ? 'From users without an organisation' : isOrgAdmin(role) ? `All departments of ${user?.orgName || 'your organisation'}` : [user?.department || 'Your department', user?.orgName].filter(Boolean).join(', ')}
+        onCancel={cancelRequest} rejecting={rejecting} setRejecting={setRejecting} note={note} setNote={setNote} busy={busy} confirmReject={confirmReject}
+      />
+    );
+  }
 
   const renderItem = ({ item }) => {
     const open = expanded === item.id;

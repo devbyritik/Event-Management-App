@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
@@ -67,6 +67,12 @@ const RegisteredEventsScreen = () => {
         { value: 'live', label: 'Live', count: liveEvents.length },
         { value: 'expired', label: 'Expired', count: expiredEvents.length },
     ];
+
+    // Website: same data and actions, drawn for wide screens (see web/).
+    if (Platform.OS === 'web') {
+        const MyEventsWeb = require('../web/MyEvents').default;
+        return <MyEventsWeb items={data} loaded={loaded} filter={filter} setFilter={setFilter} filters={filters} now={now} durationText={durationText} />;
+    }
 
     const renderEventItem = ({ item, index }) => {
         const start = toJs(item.eventStartDate);

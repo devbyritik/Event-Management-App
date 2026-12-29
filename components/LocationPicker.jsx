@@ -12,7 +12,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Linking, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { appAlert } from '../lib/dialog';
 import { useOrganizations } from '../lib/organizations';
@@ -20,6 +19,7 @@ import {
   DEFAULT_CENTER, formatCoords, getCurrentLocation, getLastKnownLocation, mapHtml, mapSource, metres,
   notablePlaceAt, orgMatchesPlace, reverseGeocode, searchPlaces, searchPlacesEverywhere,
 } from '../lib/places';
+import WebView from './MapWebView';
 
 const isWeb = Platform.OS === 'web';
 
@@ -193,7 +193,9 @@ function PickerBody({ initial, onClose, onPick }) {
     }
     setLocStatus(meRef.current ? 'ok' : res.status);
     if (auto) return; // the banner explains it
-    if (res.status === 'denied') {
+    if (isWeb && res.status === 'denied') {
+      appAlert('Allow location access', 'Location is blocked for this website. Allow it from the icon next to the web address, or search for the venue instead.', undefined, { type: 'warning' });
+    } else if (res.status === 'denied') {
       appAlert('Allow location access', res.canAskAgain
         ? 'HeckFest needs your location to put the pin where you are.'
         : 'Location access is turned off for this app. Turn it on in Settings, or search for the venue instead.', res.canAskAgain ? undefined : [
@@ -340,41 +342,34 @@ function PickerBody({ initial, onClose, onPick }) {
       </View>
 
       <View style={styles.mapWrap}>
-        {isWeb ? (
-          <View style={styles.webNote}>
-            <Ionicons name="map-outline" size={34} color={Brand.primary} />
-            <Text style={styles.webNoteText}>The map is shown in the HeckFest app. Here, search for the place above and pick it from the list.</Text>
-          </View>
-        ) : (
-          <WebView
-            key={map.key}
-            ref={webRef}
-            source={mapSource(map.html)}
-            originWhitelist={['*']}
-            onMessage={onMessage}
-            javaScriptEnabled
-            domStorageEnabled
-            cacheEnabled
-            setSupportMultipleWindows={false}
-            overScrollMode="never"
-            bounces={false}
-            scrollEnabled={false}
-            style={styles.map}
-            containerStyle={styles.map}
-            onError={() => setMapStatus('offline')}
-            onRenderProcessGone={reloadMap}
-            onContentProcessDidTerminate={reloadMap}
-          />
-        )}
+        <WebView
+          key={map.key}
+          ref={webRef}
+          source={mapSource(map.html)}
+          originWhitelist={['*']}
+          onMessage={onMessage}
+          javaScriptEnabled
+          domStorageEnabled
+          cacheEnabled
+          setSupportMultipleWindows={false}
+          overScrollMode="never"
+          bounces={false}
+          scrollEnabled={false}
+          style={styles.map}
+          containerStyle={styles.map}
+          onError={() => setMapStatus('offline')}
+          onRenderProcessGone={reloadMap}
+          onContentProcessDidTerminate={reloadMap}
+        />
 
-        {!isWeb && mapStatus === 'loading' ? (
+        {mapStatus === 'loading' ? (
           <View style={styles.mapLoading} pointerEvents="none">
             <ActivityIndicator color={Brand.primary} />
             <Text style={styles.mapLoadingText}>Loading map…</Text>
           </View>
         ) : null}
 
-        {!isWeb && mapStatus === 'offline' ? (
+        {mapStatus === 'offline' ? (
           <View style={styles.mapOffline}>
             <Ionicons name="cloud-offline-outline" size={28} color={Brand.error} />
             <Text style={styles.mapOfflineTitle}>Can’t load the map</Text>
@@ -459,11 +454,9 @@ function PickerBody({ initial, onClose, onPick }) {
           ) : null}
         </View>
 
-        {!isWeb && (
-          <TouchableOpacity style={styles.myLocBtn} onPress={() => goToMyLocation()} accessibilityLabel="Go to my current location">
-            {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="locate" size={22} color={Brand.primary} />}
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity style={styles.myLocBtn} onPress={() => goToMyLocation()} accessibilityLabel="Go to my current location">
+          {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="locate" size={22} color={Brand.primary} />}
+        </TouchableOpacity>
       </View>
 
       <View style={styles.sheet}>
@@ -487,17 +480,15 @@ function PickerBody({ initial, onClose, onPick }) {
             ) : locStatus === 'locating' ? (
               <Text style={styles.placeDetail}>Finding your current location…</Text>
             ) : (
-              <Text style={styles.placeDetail}>{isWeb ? 'Search for the venue above.' : 'Search above, use your location, or drag the map so the pin sits on the venue.'}</Text>
+              <Text style={styles.placeDetail}>Search above, use your location, or drag the map so the pin sits on the venue.</Text>
             )}
           </View>
         </View>
 
-        {!isWeb && (
-          <TouchableOpacity style={styles.myLocWide} onPress={() => goToMyLocation()} disabled={locStatus === 'locating'} activeOpacity={0.85}>
-            {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="navigate" size={17} color={Brand.primary} />}
-            <Text style={styles.myLocWideText}>{locStatus === 'locating' ? 'Finding your location…' : 'Use my current location'}</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity style={styles.myLocWide} onPress={() => goToMyLocation()} disabled={locStatus === 'locating'} activeOpacity={0.85}>
+          {locStatus === 'locating' ? <ActivityIndicator size="small" color={Brand.primary} /> : <Ionicons name="navigate" size={17} color={Brand.primary} />}
+          <Text style={styles.myLocWideText}>{locStatus === 'locating' ? 'Finding your location…' : 'Use my current location'}</Text>
+        </TouchableOpacity>
 
         <TouchableOpacity style={[styles.confirmBtn, !canConfirm && { opacity: 0.5 }]} onPress={confirm} disabled={!canConfirm} activeOpacity={0.85}>
           <Ionicons name="checkmark-circle" size={20} color="#fff" />
@@ -523,8 +514,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: '800', color: Brand.text, marginLeft: 4 },
   mapWrap: { flex: 1, backgroundColor: '#E9EEF6', overflow: 'hidden' },
   map: { flex: 1, backgroundColor: '#E9EEF6' },
-  webNote: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30 },
-  webNoteText: { marginTop: 10, color: Brand.textMuted, textAlign: 'center', lineHeight: 20 },
   mapLoading: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Brand.surface, paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.pill, ...Shadow.md },
   mapLoadingText: { color: Brand.textMuted, fontWeight: '600' },
   mapOffline: { position: 'absolute', left: 24, right: 24, top: '30%', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: Radius.lg, padding: 18, ...Shadow.md },

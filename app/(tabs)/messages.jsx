@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ActionMenu from '../../components/ActionMenu';
 import Avatar from '../../components/Avatar';
@@ -125,6 +125,12 @@ export default function MessagesScreen() {
       </TouchableOpacity>
     );
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const { MessagesWeb } = require('../../web/Messages');
+    return <MessagesWeb />;
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>

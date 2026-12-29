@@ -11,7 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Ellipse, LinearGradient as SvgGradient, Polygon, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Brand } from '../constants/brand';
@@ -178,6 +178,11 @@ export default function LeaderboardScreen() {
   const onRefresh = async () => { setRefreshing(true); await loadMine(); setRefreshing(false); };
 
   const header = <Stack.Screen options={{ headerShown: false }} />;
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const LeaderboardWeb = require('../web/Leaderboard').default;
+    return <LeaderboardWeb rows={rows} mine={mine} uid={user?.uid} loading={loading} topN={TOP_N} />;
+  }
   if (loading) return <View style={styles.centered}>{header}<ActivityIndicator size="large" color="#fff" /></View>;
 
   // People sharing each podium place (ties included); everyone else is listed below.

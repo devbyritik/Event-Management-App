@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
 import { Brand, HeaderOptions, Radius } from '../../constants/brand';
@@ -146,6 +146,23 @@ export default function ParticipantsScreen() {
       setExporting('');
     }
   };
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const ParticipantsWeb = require('../../web/Participants').default;
+    const picked = selected ? rows.find((r) => r.key === selected.key) || selected : null;
+    const profile = (picked?.uid && profiles[picked.uid]) || {};
+    return (
+      <ParticipantsWeb
+        state={!eventLoaded || (allowed && regLoading) ? 'loading' : event && allowed ? 'ok' : 'no'}
+        event={event} rows={rows} shown={shown} registrations={registrations} checkedIn={checkedIn} profiles={profiles}
+        term={term} setTerm={setTerm} filter={filter} setFilter={setFilter} kind={kind} setKind={setKind} activity={activityOn} setActivity={setActivity} activities={activityList}
+        ended={ended} exporting={exporting} onExport={doExport} selected={selected} setSelected={setSelected} detail={picked} profile={profile}
+        email={profile.email && !String(profile.email).endsWith('@techfest.app') ? profile.email : ''}
+        teammates={picked?.team ? rows.filter((r) => r.regId === picked.regId && r.key !== picked.key) : []}
+      />
+    );
+  }
 
   const header = <Stack.Screen options={{ ...HeaderOptions, title: 'Participants' }} />;
 

@@ -522,7 +522,7 @@ const OrganizeEventScreen = () => {
     <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
       {/* The form draws its own compact top row (back · title · ⓘ), so the empty header bar is hidden. */}
       <Stack.Screen options={{ headerShown: false }} />
-      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      {Platform.OS !== 'web' && <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
           {/* ---------- Hero ---------- */}
@@ -954,7 +954,7 @@ const INK = '#1F1A3D';
 const MUTED = '#6B6785';
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  container: { flex: 1, backgroundColor: Platform.OS === 'web' ? Brand.canvas : '#F1ECFB' },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.canvas },
   scrollContainer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
@@ -1015,7 +1015,7 @@ const styles = StyleSheet.create({
   // Fixed Back / Next bar
   footer: {
     flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12,
-    backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: '#ECE8F6',
+    backgroundColor: Platform.OS === 'web' ? Brand.canvas : 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: '#ECE8F6',
   },
   backBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, borderRadius: 18,

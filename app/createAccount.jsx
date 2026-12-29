@@ -119,7 +119,7 @@ export default function CreateAccountScreen() {
     <>
       {/* No header bar: compact top row instead. */}
       <Stack.Screen options={{ headerShown: false }} />
-      <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      {Platform.OS !== 'web' && <LinearGradient colors={['#ECE6FF', '#F6E8F3', '#F1E8FA', '#E3ECFF']} locations={[0, 0.35, 0.65, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
       <View style={styles.topRow}>
         <TouchableOpacity style={styles.backRound} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={20} color={INK} />
@@ -281,7 +281,7 @@ const MUTED = '#5B5678';
 const LINE = '#E9E5F5';
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F1ECFB' },
+  container: { flex: 1, backgroundColor: Platform.OS === 'web' ? Brand.canvas : '#F1ECFB' },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
   emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 12, textAlign: 'center' },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6 },
@@ -308,7 +308,7 @@ const styles = StyleSheet.create({
   deptHint: { fontSize: 13, color: MUTED, lineHeight: 18, backgroundColor: 'rgba(124,108,230,0.08)', padding: 10, borderRadius: 12 },
   error: { color: Brand.error, fontSize: 12.5, marginTop: 6, marginLeft: 2 },
   footNote: { textAlign: 'center', color: MUTED, fontSize: 12, marginTop: 2 },
-  footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
+  footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, backgroundColor: Platform.OS === 'web' ? Brand.canvas : 'rgba(255,255,255,0.9)', borderTopWidth: 1, borderTopColor: LINE },
   saveBtn: { borderRadius: 18, shadowColor: '#5B3FD9', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 14, elevation: 6 },
   saveInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 18 },
   saveText: { color: '#fff', fontWeight: '800', fontSize: 16.5 },

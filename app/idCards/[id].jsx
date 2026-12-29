@@ -278,6 +278,23 @@ export default function IdCardsScreen() {
     );
   }
 
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const IdCardsWeb = require('../../web/IdCards').default;
+    return (
+      <IdCardsWeb
+        event={event} org={org} loading={regLoading} people={people} shown={shown} counts={counts} filters={FILTERS} filter={filter} setFilter={setFilter}
+        term={term} setTerm={setTerm} selected={selected} onSelect={setSelectedKey} missingPhotos={missingPhotos} busy={busy} saving={saving}
+        onShare={share} canChooseDesign={canChooseDesign} canChooseEditors={canChooseEditors && !!event.orgId} teachers={teachers} toggleEditor={toggleEditor}
+        orientation={orientation} orientations={ORIENTATIONS} chooseOrientation={chooseOrientation}
+        designs={ID_DESIGNS.filter((d) => d.orientation === orientation)} template={template} chooseTemplate={chooseTemplate}
+        thumb={(d) => <DesignThumb design={d} color={color} />}
+        colors={ID_COLORS} colorKey={colorKey} colorName={color.name} chooseColor={chooseColor}
+        previewFor={(zoom) => idCardPreviewHtml(templateOf(event), colorKeyOf(event), event, selected || { ...SAMPLE, orgName: event.orgName || '' }, org, zoom)}
+      />
+    );
+  }
+
   const renderPerson = ({ item }) => {
     const role = ID_ROLES[item.role];
     const active = selected?.key === item.key;

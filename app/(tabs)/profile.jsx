@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProfileAvatar, useProfilePhotoEditor } from '../../components/ProfilePhoto';
 import { Brand } from '../../constants/brand';
@@ -106,6 +106,17 @@ const ProfileScreen = () => {
   const staff = canCreateEvents(user.role);
 
   const placeLine = [user.department, user.orgName || (isSysAdmin(user.role) ? 'Platform' : 'External user')].filter(Boolean).join(', ');
+
+  // Website: same data and actions, drawn for wide screens (see web/).
+  if (Platform.OS === 'web') {
+    const ProfileWeb = require('../../web/Profile').default;
+    return (
+      <ProfileWeb
+        user={user} place={placeLine} photo={photo} rank={rank} onHelp={handleHelpPress} onLogout={handleLogout}
+        stats={[[eventsJoinedCount, eventsJoinedCount === 1 ? 'Event' : 'Events', '/registeredEvents'], [teamCount, teamCount === 1 ? 'Team' : 'Teams', '/myTeams'], [certificateCount, certificateCount === 1 ? 'Certificate' : 'Certificates', '/myCertificates']]}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
