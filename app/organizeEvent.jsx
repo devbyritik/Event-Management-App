@@ -26,6 +26,7 @@ import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import FeatureToggle from '../components/FeatureToggle';
 import LocationPicker from '../components/LocationPicker';
+import { useOrganization } from '../lib/organizations';
 import SelectSheet from '../components/SelectSheet';
 import Stepper from '../components/Stepper';
 import VenueMap from '../components/VenueMap';
@@ -38,6 +39,7 @@ import { db, storage } from '../firebaseConfig';
 import { isMultiDay, planErrors, planToForm, planToSave, syncPlan } from '../lib/activityPlan';
 import { uploadLocalImage } from '../lib/profilePhoto';
 import { appAlert } from '../lib/dialog';
+import { hasGeo, orgPlace, toGeo } from '../lib/places';
 import { MAX_TEAM } from '../lib/teams';
 
 const at = (daysFromNow, hour) => {
@@ -132,6 +134,7 @@ const OrganizeEventScreen = () => {
   // Only the admin responsible for this organisation's events may publish directly.
   const autoApprove = canApproveEvent(user, { orgId: myOrgId });
   const isRequestMode = !isStaff;
+  const myOrg = useOrganization(myOrgId); // its saved location is offered as the venue
 
   const [title, setTitle] = useState('');
   const [tagline, setTagline] = useState('');
@@ -212,6 +215,13 @@ const OrganizeEventScreen = () => {
   const multiDay = isMultiDay(startDate, endDate);
 
   const clear = (key) => errors[key] && setErrors((e) => ({ ...e, [key]: undefined }));
+
+  // Pin a place, and name the venue after it unless a name was already typed.
+  const setVenue = (p) => {
+    setGeo(toGeo(p));
+    if (!location.trim()) { setLocation(String(p.name || p.address).slice(0, 80)); clear('location'); }
+  };
+  const pinMyOrg = () => setVenue(orgPlace(myOrg, myOrgId));
 
   const handleImagePick = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -693,6 +703,13 @@ const OrganizeEventScreen = () => {
                 </View>
               </View>
             ) : (
+              <>
+              {hasGeo(myOrg) ? (
+                <TouchableOpacity style={styles.orgLoc} onPress={pinMyOrg} activeOpacity={0.85} accessibilityRole="button">
+                  <Ionicons name="business" size={17} color={Brand.primary} />
+                  <Text style={styles.orgLocText} numberOfLines={1}>Use {myOrg.shortName || myOrg.name} location</Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity style={styles.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.85}>
                 <View style={styles.mapBtnIcon}><Ionicons name="map" size={20} color={Brand.primary} /></View>
                 <View style={{ flex: 1 }}>
@@ -701,6 +718,7 @@ const OrganizeEventScreen = () => {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Brand.placeholder} />
               </TouchableOpacity>
+              </>
             )}
           </View>
 
@@ -956,8 +974,7 @@ const OrganizeEventScreen = () => {
         initial={geo}
         onClose={() => setPickerOpen(false)}
         onPick={(p) => {
-          setGeo({ lat: p.lat, lng: p.lng, address: p.address });
-          if (!location.trim()) { setLocation(String(p.name || p.address).slice(0, 80)); clear('location'); }
+          setVenue(p);
           setPickerOpen(false);
         }}
       />
@@ -1051,6 +1068,8 @@ const styles = StyleSheet.create({
   error: { color: Brand.error, fontSize: 12.5, marginTop: 6, marginLeft: 2 },
   hint: { color: Brand.textSubtle, fontSize: 12, marginTop: 6, marginLeft: 2 },
   activityModeBox: { marginTop: -2, marginBottom: 16, padding: 12, borderRadius: 16, backgroundColor: 'rgba(124,108,230,0.06)', borderWidth: 1, borderColor: '#E6E1F7' },
+  orgLoc: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 13, paddingHorizontal: 14, borderRadius: Radius.md, backgroundColor: Brand.primarySoft, marginBottom: 10 },
+  orgLocText: { color: Brand.primary, fontWeight: '700', fontSize: 14.5, flexShrink: 1 },
   imagePicker: { height: 190, width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', justifyContent: 'center', alignItems: 'center', borderRadius: 24, marginBottom: 24, overflow: 'hidden', borderWidth: 1.5, borderColor: '#CFC4F8', borderStyle: 'dashed' },
   imagePreview: { height: '100%', width: '100%' },
   changePoster: { position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(15,23,42,0.7)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.pill },

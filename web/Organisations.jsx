@@ -1,4 +1,7 @@
-import { ORG_TYPES } from '../lib/organizations';
+import OrgLocationInput from '../components/OrgLocationInput';
+import VenueMap from '../components/VenueMap';
+import { MAX_SHORT_NAME, ORG_TYPES } from '../lib/organizations';
+import { hasGeo, openInMaps } from '../lib/places';
 import { roleMeta } from '../constants/roles';
 import { Btn, Card, Chip, Empty, Field, Grid, Icon, Loading, Page, Person, Row, Search, Seg, Split, Table, plural } from './kit';
 
@@ -19,7 +22,7 @@ export function OrganisationsWeb({ allowed, orgs, items, loading, search, setSea
   );
 }
 
-export function OrganisationWeb({ org, sys, canEdit, members, staff, userCount, departments, newDept, setNewDept, addDept, removeDept, busy, logoBusy, changeLogo, deleteLogo, saveType, removeOrg }) {
+export function OrganisationWeb({ org, sys, canEdit, members, staff, userCount, departments, newDept, setNewDept, addDept, removeDept, busy, logoBusy, changeLogo, deleteLogo, saveType, removeOrg, saveGeo, shortName, setShortName, shortChanged, saveShort }) {
   if (!org) return <Page title="Organisation"><Loading /></Page>;
   const main = (
     <>
@@ -40,9 +43,21 @@ export function OrganisationWeb({ org, sys, canEdit, members, staff, userCount, 
         <Row gap={16}><LogoBox url={org.logoURL} size={84} /><div className="w-grow"><h2 style={{ fontSize: 20, overflowWrap: 'anywhere' }}>{org.name}</h2><p className="w-mut">{[org.type, org.city].filter(Boolean).join(', ')}</p></div></Row>
         {canEdit ? <><Row gap={10} style={{ marginTop: 18 }}><Btn kind="s" icon="image" busy={logoBusy === 'upload'} disabled={!!logoBusy} onClick={changeLogo}>{org.logoURL ? 'Change logo' : 'Upload logo'}</Btn>{org.logoURL ? <Btn kind="d" busy={logoBusy === 'remove'} disabled={!!logoBusy} onClick={deleteLogo}>Remove</Btn> : null}</Row><p className="w-sub" style={{ marginTop: 12 }}>The logo is printed on ID cards.</p></> : null}
       </Card>
+      {canEdit ? (
+        <Card title="Location">
+          <OrgLocationInput value={hasGeo(org) ? org.geo : null} onChange={saveGeo} disabled={busy} mapHeight={170} />
+          <p className="w-sub" style={{ margin: '12px 0 18px' }}>Offered as the venue when someone creates an event, and found in the map search. Everyone can see it.</p>
+          <form onSubmit={(e) => { e.preventDefault(); if (shortChanged) saveShort(); }}>
+            <Field label="Short name" placeholder="e.g. DPGITM" value={shortName} maxLength={MAX_SHORT_NAME} onChange={(e) => setShortName(e.target.value)} />
+            {shortChanged ? <div style={{ marginTop: 12 }}><Btn type="submit" busy={busy}>Save short name</Btn></div> : null}
+          </form>
+        </Card>
+      ) : hasGeo(org) ? (
+        <Card title="Location"><VenueMap geo={org.geo} height={170} onPress={() => openInMaps(org.geo, org.name)} /><p className="w-mut" style={{ marginTop: 10 }}>{org.geo.address}</p></Card>
+      ) : null}
       <Grid min={90} gap={12}>{[[staff.length, 'Staff'], [userCount, 'Users'], [departments.length, 'Departments']].map(([n, l]) => <Card key={l} style={{ padding: 14 }}><div className="w-num" style={{ fontSize: 24 }}>{members ? n : '–'}</div><div className="w-sub">{l}</div></Card>)}</Grid>
       {sys ? <Card title="Type"><Seg options={ORG_TYPES.map((t) => ({ value: t, label: t }))} value={org.type} disabled={busy} onChange={saveType} /><div style={{ marginTop: 22 }}><Btn kind="d" icon="trash" onClick={removeOrg}>Delete organisation</Btn></div></Card> : null}
     </>
   );
-  return <Page title={org.name} back={sys ? { href: '/organizations', label: 'Organisations' } : null} sub={canEdit ? 'Departments, staff and logo' : 'Departments and staff'}><Split main={main} side={side} /></Page>;
+  return <Page title={org.name} back={sys ? { href: '/organizations', label: 'Organisations' } : null} sub={canEdit ? 'Departments, staff, logo and location' : 'Departments and staff'}><Split main={main} side={side} /></Page>;
 }

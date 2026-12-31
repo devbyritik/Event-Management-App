@@ -1,6 +1,6 @@
 // Organisation details.
 //  • System Admin: everything (type / city, departments, delete, add staff).
-//  • Organisation Admin of THIS organisation: logo, departments + add Department Heads.
+//  • Organisation Admin of THIS organisation: logo, location, short name, departments + add Department Heads.
 //  • Everyone else: read-only.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -10,13 +10,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../../components/ChipSelect';
+import OrgLocationInput from '../../components/OrgLocationInput';
+import VenueMap from '../../components/VenueMap';
 import RoleBadge from '../../components/RoleBadge';
 import { Brand, Radius } from '../../constants/brand';
 import { ROLE_META, isOrgAdmin, isSysAdmin, normalizeRole } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
-import { ORG_TYPES, useOrganization } from '../../lib/organizations';
+import { MAX_SHORT_NAME, ORG_TYPES, useOrganization } from '../../lib/organizations';
 import { appAlert } from '../../lib/dialog';
+import { hasGeo, openInMaps } from '../../lib/places';
 import { logoErrorText, pickOrgLogo, removeOrgLogo, uploadOrgLogo } from '../../lib/orgLogo';
 
 export default function OrganizationScreen() {
@@ -28,6 +31,7 @@ export default function OrganizationScreen() {
   const [members, setMembers] = useState(null);
   const [newDept, setNewDept] = useState('');
   const [busy, setBusy] = useState(false);
+  const [shortDraft, setShortDraft] = useState(null); // null = not being edited
   const [logoBusy, setLogoBusy] = useState('');
   const [logoFailed, setLogoFailed] = useState('');
 
@@ -73,6 +77,21 @@ export default function OrganizationScreen() {
     }
     setNewDept('');
     save({ departments: [...departments, d] });
+  };
+
+  // Location and short name: used for the venue of events and to find the organisation on the map.
+  const saveGeo = (geo) => {
+    if (geo) { save({ geo }); return; }
+    appAlert('Remove location?', 'It will no longer be offered as the venue of new events. Events already created keep theirs.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => save({ geo: null }) },
+    ]);
+  };
+  const shortName = shortDraft ?? org?.shortName ?? '';
+  const shortChanged = shortName.trim().replace(/\s+/g, ' ') !== (org?.shortName || '');
+  const saveShort = async () => {
+    await save({ shortName: shortName.trim().replace(/\s+/g, ' ') });
+    setShortDraft(null);
   };
 
   const removeDept = (d) => {
@@ -140,6 +159,7 @@ export default function OrganizationScreen() {
       <OrganisationWeb
         org={org} sys={sys} canEdit={canEditDepts} members={members} staff={staff} userCount={userCount} departments={departments}
         newDept={newDept} setNewDept={setNewDept} addDept={addDept} removeDept={removeDept} busy={busy}
+        saveGeo={saveGeo} shortName={shortName} setShortName={setShortDraft} shortChanged={shortChanged} saveShort={saveShort}
         logoBusy={logoBusy} changeLogo={changeLogo} deleteLogo={deleteLogo} saveType={(t) => t !== org.type && save({ type: t })} removeOrg={removeOrg}
       />
     );
@@ -221,6 +241,34 @@ export default function OrganizationScreen() {
             </View>
           </>
         )}
+
+        {canEditDepts || hasGeo(org) ? (
+          <>
+            <Text style={styles.section}>Location</Text>
+            <View style={styles.card}>
+              {canEditDepts ? (
+                <>
+                  <OrgLocationInput value={hasGeo(org) ? org.geo : null} onChange={saveGeo} disabled={busy} />
+                  <Text style={[styles.muted, { marginTop: 10 }]}>Offered as the venue when someone creates an event, and found in the map search. Everyone can see it.</Text>
+                  <Text style={[styles.name, { marginTop: 14 }]}>Short name</Text>
+                  <View style={[styles.addRow, { marginTop: 8 }]}>
+                    <View style={styles.inputWrap}>
+                      <TextInput style={styles.input} placeholder="e.g. DPGITM" placeholderTextColor={Brand.placeholder} selectionColor={Brand.primary} value={shortName} onChangeText={setShortDraft} maxLength={MAX_SHORT_NAME} accessibilityLabel="Short name" />
+                    </View>
+                    {shortChanged ? (
+                      <TouchableOpacity style={[styles.logoBtn, { paddingHorizontal: 16 }]} onPress={saveShort} disabled={busy}><Text style={[styles.logoBtnText, { fontSize: 14 }]}>Save</Text></TouchableOpacity>
+                    ) : null}
+                  </View>
+                </>
+              ) : (
+                <>
+                  <VenueMap geo={org.geo} height={130} onPress={() => openInMaps(org.geo, org.name)} />
+                  <Text style={[styles.muted, { marginTop: 8 }]}>{org.geo.address}</Text>
+                </>
+              )}
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.section}>Departments</Text>
         <View style={styles.card}>

@@ -9,6 +9,7 @@ import { View } from 'react-native';
 import 'react-native-reanimated';
 
 import DialogHost from '../components/DialogHost';
+import ImageCropHost from '../components/ImageCropper';
 import RealtimeConnection from '../components/RealtimeConnection';
 import { Brand } from '../constants/brand';
 import { AuthProvider, useAuth } from '../context/Authcontext';
@@ -112,6 +113,7 @@ function Root() {
           : landing ? <Landing />
             : framed ? <Shell user={user}>{pages}</Shell>
               : pages}
+        <ImageCropHost />
         <DialogHost />
         <RealtimeConnection />
       </View>

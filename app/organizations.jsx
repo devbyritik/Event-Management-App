@@ -9,12 +9,13 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChipSelect from '../components/ChipSelect';
+import OrgLocationInput from '../components/OrgLocationInput';
 import { Brand, Radius, Shadow } from '../constants/brand';
 import { DEPARTMENTS } from '../constants/departments';
 import { isSysAdmin } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
-import { ORG_TYPES, useOrganizations } from '../lib/organizations';
+import { MAX_SHORT_NAME, ORG_TYPES, useOrganizations } from '../lib/organizations';
 import { appAlert } from '../lib/dialog';
 import { logoErrorText, pickOrgLogo, uploadOrgLogo } from '../lib/orgLogo';
 
@@ -22,6 +23,8 @@ function CreateOrgSheet({ existing, me, onClose }) {
   const [name, setName] = useState('');
   const [type, setType] = useState('College');
   const [city, setCity] = useState('');
+  const [shortName, setShortName] = useState('');
+  const [geo, setGeo] = useState(null); // offered as the venue when creating an event
   const [logo, setLogo] = useState(null); // local uri of the chosen logo
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +51,8 @@ function CreateOrgSheet({ existing, me, onClose }) {
         name: clean,
         type,
         city: city.trim(),
+        shortName: shortName.trim().replace(/\s+/g, ' '),
+        geo,
         departments: DEPARTMENTS, // starting template — editable afterwards
         createdBy: me.uid,
         createdAt: serverTimestamp(),
@@ -85,9 +90,16 @@ function CreateOrgSheet({ existing, me, onClose }) {
               onChangeText={(t) => { setName(t); setError(''); }}
             />
             {error ? <Text style={styles.error}>{error}</Text> : null}
+            <Text style={styles.label}>Short name (optional)</Text>
+            <TextInput style={styles.input} placeholder="e.g. DPGITM" placeholderTextColor={Brand.placeholder} value={shortName} onChangeText={setShortName} maxLength={MAX_SHORT_NAME} accessibilityLabel="Short name" />
             <Text style={styles.label}>Type</Text>
             <ChipSelect size="sm" options={ORG_TYPES} value={type} onChange={setType} />
-            <Text style={[styles.label, { marginTop: 14 }]}>Logo (optional)</Text>
+            <Text style={[styles.label, { marginTop: 14 }]}>City (optional)</Text>
+            <TextInput style={styles.input} placeholder="City" placeholderTextColor={Brand.placeholder} value={city} onChangeText={setCity} />
+            <Text style={styles.label}>Location (optional)</Text>
+            <OrgLocationInput value={geo} onChange={setGeo} disabled={saving} />
+            <Text style={[styles.hint, { marginTop: 8, marginBottom: 14 }]}>People creating an event can use it as the venue in one tap, and find it in the map search. Everyone can see it.</Text>
+            <Text style={styles.label}>Logo (optional)</Text>
             <View style={styles.logoRow}>
               <TouchableOpacity style={styles.logoBox} onPress={chooseLogo} disabled={saving} activeOpacity={0.85}>
                 {logo ? <Image source={{ uri: logo }} style={styles.logoImg} resizeMode="contain" /> : <Ionicons name="image-outline" size={26} color={Brand.textSubtle} />}
@@ -104,9 +116,7 @@ function CreateOrgSheet({ existing, me, onClose }) {
                 <Text style={styles.hint}>Printed on the ID cards of this organisation&apos;s events.</Text>
               </View>
             </View>
-            <Text style={[styles.label, { marginTop: 14 }]}>City (optional)</Text>
-            <TextInput style={styles.input} placeholder="City" placeholderTextColor={Brand.placeholder} value={city} onChangeText={setCity} />
-            <Text style={styles.hint}>
+            <Text style={[styles.hint, { marginTop: 14 }]}>
               A default list of departments is added. You can edit it from the organisation page.
             </Text>
           </ScrollView>

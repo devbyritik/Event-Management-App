@@ -9,6 +9,7 @@ import 'react-native-reanimated';
 
 import AnimatedSplash from '../components/AnimatedSplash';
 import DialogHost from '../components/DialogHost';
+import ImageCropHost from '../components/ImageCropper';
 import NotificationsManager from '../components/NotificationsManager';
 import RealtimeConnection from '../components/RealtimeConnection';
 import { Brand, HeaderOptions } from '../constants/brand';
@@ -132,6 +133,7 @@ function RootNavigator() {
       </ThemeProvider>
       )}
       {!splashDone && <AnimatedSplash ready={ready} onFinish={finishSplash} />}
+      <ImageCropHost />
       <DialogHost />
       <RealtimeConnection />
       <StatusBar style={splashDone ? statusBarStyleFor(segments) : 'light'} animated />

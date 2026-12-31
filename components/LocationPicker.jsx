@@ -7,17 +7,20 @@
 //  - A chosen search result keeps ITS name (the map settling on it is not a drag).
 //  - "Use my current location": if a registered organisation (or another well-known place such
 //    as a college, hospital or stadium) is right there, its name is shown; otherwise the address.
+//  - Registered organisations with a saved location are found by name or short name, first in the list.
+// On the website the same logic is drawn as a window over the page (web/MapPicker.jsx).
 // Returns { lat, lng, address, name } through onPick.
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Linking, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius, Shadow } from '../constants/brand';
+import { useAuth } from '../context/Authcontext';
 import { appAlert } from '../lib/dialog';
 import { useOrganizations } from '../lib/organizations';
 import {
   DEFAULT_CENTER, formatCoords, getCurrentLocation, getLastKnownLocation, mapHtml, mapSource, metres,
-  notablePlaceAt, orgMatchesPlace, reverseGeocode, searchPlaces, searchPlacesEverywhere,
+  hasGeo, notablePlaceAt, orgMatchesPlace, orgPlace, reverseGeocode, searchOrgs, searchPlaces, searchPlacesEverywhere,
 } from '../lib/places';
 import WebView from './MapWebView';
 
@@ -35,12 +38,17 @@ function distanceLabel(from, to) {
 }
 
 const LOC_MESSAGES = {
-  denied: 'Location permission is off, so the map can’t start where you are. Search for the venue or drag the map.',
-  off: 'Your phone’s location (GPS) is turned off. Turn it on, or search for the venue.',
-  unavailable: 'Couldn’t find your location right now. Search for the venue or drag the map.',
+  denied: 'Location permission is off, so the map can’t start where you are. Search for the place or drag the map.',
+  off: `${isWeb ? 'Location' : 'Your phone’s location (GPS)'} is turned off. Turn it on, or search for the place.`,
+  unavailable: 'Couldn’t find your location right now. Search for the place or drag the map.',
 };
 
-function PickerBody({ initial, onClose, onPick }) {
+// A pasted link or typed coordinates (lib/places.js gives these an id like "c28.4,77.0").
+const isExactPoint = (p) => /^c-?\d/.test(p.id);
+
+function PickerBody({ initial, title, onClose, onPick }) {
+  const { user } = useAuth();
+  const myOrgId = user?.orgId || '';
   const webRef = useRef(null);
   const ready = useRef(false);
   const started = useRef(false);
@@ -217,6 +225,7 @@ function PickerBody({ initial, onClose, onPick }) {
     searchAbort.current?.abort();
     const ctrl = new AbortController();
     searchAbort.current = ctrl;
+    const known = searchOrgs(text, orgsRef.current, myOrgId).length > 0;
     setSearching(true);
     setSearchError('');
     const fn = everywhere ? searchPlacesEverywhere : searchPlaces;
@@ -225,8 +234,10 @@ function PickerBody({ initial, onClose, onPick }) {
         if (searchAbort.current !== ctrl) return;
         setResults(found);
         setSearchedAll(everywhere);
-        if (!found.length) {
-          setSearchError(everywhere
+        // A pasted Google Maps link is one exact spot: pin it straight away.
+        if (found.length === 1 && isExactPoint(found[0]) && /^https?:/i.test(text.trim())) { choose(found[0]); return; }
+        if (!found.length && !known) {
+          setSearchError(isWeb ? (everywhere ? 'No place found with that name. Try a shorter name with the city, or drag the map to the spot.' : 'No quick match.') : everywhere
             ? 'No place found with that name. Try a shorter name with the city (e.g. “DPG Gurugram”), drag the map to the spot, or paste a Google Maps link (in Google Maps: Share → Copy link).'
             : 'No quick match. Press Search on the keyboard to look everywhere.');
         }
@@ -234,6 +245,7 @@ function PickerBody({ initial, onClose, onPick }) {
       .catch((e) => {
         if (e?.name === 'AbortError' || searchAbort.current !== ctrl) return;
         setResults([]);
+        if (known) return;
         setSearchError(e?.message && /Google Maps link/.test(e.message)
           ? e.message
           : 'Search is not available right now. Check your internet connection and try again.');
@@ -279,6 +291,25 @@ function PickerBody({ initial, onClose, onPick }) {
     setQuery(p.name);
     userChose.current = true;
     pinAt(p.lat, p.lng, 17, p);
+    if (isExactPoint(p)) fillAddress(p);
+  };
+
+  // A pasted link or typed coordinates only give a point (and maybe a name): add the address.
+  const fillAddress = async (p) => {
+    const ctrl = new AbortController();
+    lookupAbort.current = ctrl;
+    setLookingUp(true);
+    try {
+      const a = await reverseGeocode(p.lat, p.lng, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || lookupAbort.current !== ctrl) return;
+      const named = !['Coordinates', 'Google Maps place', 'Pinned location'].includes(p.name);
+      showKnown(named ? { ...p, detail: a.address, address: [p.name, a.address].join(', ') } : { ...a, lat: p.lat, lng: p.lng });
+      if (!named) setQuery((q) => (q === p.name ? a.name : q));
+    } catch {
+      // keep the coordinates
+    } finally {
+      if (lookupAbort.current === ctrl) setLookingUp(false);
+    }
   };
 
   // ---------- map messages ----------
@@ -330,7 +361,52 @@ function PickerBody({ initial, onClose, onPick }) {
   };
 
   const canConfirm = !!place && !lookingUp;
-  const showResults = results.length > 0 || !!searchError || (searching && query.trim().length >= 2);
+  const orgHits = useMemo(() => searchOrgs(query, orgs, myOrgId), [query, orgs, myOrgId]);
+  const allResults = [...orgHits, ...results.filter((r) => !orgHits.some((o) => metres(o, r) < 60))];
+  // The chosen place's name stays in the search box; its results must not open again.
+  const chosen = !!place && query === place.name && !results.length && !searching && !searchError;
+
+  const mapView = (
+    <WebView
+      key={map.key}
+      ref={webRef}
+      source={mapSource(map.html)}
+      originWhitelist={['*']}
+      onMessage={onMessage}
+      javaScriptEnabled
+      domStorageEnabled
+      cacheEnabled
+      setSupportMultipleWindows={false}
+      overScrollMode="never"
+      bounces={false}
+      scrollEnabled={false}
+      style={styles.map}
+      containerStyle={styles.map}
+      onError={() => setMapStatus('offline')}
+      onRenderProcessGone={reloadMap}
+      onContentProcessDidTerminate={reloadMap}
+    />
+  );
+
+  if (isWeb) {
+    const MapPicker = require('../web/MapPicker').default;
+    const mine = orgs.find((o) => o.id === myOrgId && hasGeo(o));
+    return (
+      <MapPicker
+        title={title} onClose={onClose} map={mapView} mapStatus={mapStatus} retryMap={retryMap}
+        zoomBy={(n) => { const c = centerRef.current; moveMap(c.lat, c.lng, Math.min(19, Math.max(3, Math.round(c.zoom || 16) + n))); }}
+        query={query} onSearch={(t) => (t ? onSearchChange(t) : clearSearch())} submitSearch={searchEverywhere}
+        results={chosen ? [] : allResults} suggestions={mine ? [orgPlace(mine, myOrgId)] : []}
+        searching={searching} searchedAll={searchedAll} searchError={searchError}
+        choose={choose} awayOf={(p) => (me ? distanceLabel(me, p) : '')}
+        place={place} detail={place ? place.detail || formatCoords(place.lat, place.lng) : ''} lookingUp={lookingUp}
+        locating={locStatus === 'locating'} locMessage={place ? '' : LOC_MESSAGES[locStatus] || ''} myLocation={() => goToMyLocation()}
+        confirm={confirm} canConfirm={canConfirm}
+      />
+    );
+  }
+
+  const showResults = (allResults.length > 0 && !chosen) || !!searchError || (searching && query.trim().length >= 2);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
@@ -338,29 +414,11 @@ function PickerBody({ initial, onClose, onPick }) {
         <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close">
           <Ionicons name="arrow-back" size={22} color={Brand.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Pick the venue</Text>
+        <Text style={styles.headerTitle}>{title}</Text>
       </View>
 
       <View style={styles.mapWrap}>
-        <WebView
-          key={map.key}
-          ref={webRef}
-          source={mapSource(map.html)}
-          originWhitelist={['*']}
-          onMessage={onMessage}
-          javaScriptEnabled
-          domStorageEnabled
-          cacheEnabled
-          setSupportMultipleWindows={false}
-          overScrollMode="never"
-          bounces={false}
-          scrollEnabled={false}
-          style={styles.map}
-          containerStyle={styles.map}
-          onError={() => setMapStatus('offline')}
-          onRenderProcessGone={reloadMap}
-          onContentProcessDidTerminate={reloadMap}
-        />
+        {mapView}
 
         {mapStatus === 'loading' ? (
           <View style={styles.mapLoading} pointerEvents="none">
@@ -405,21 +463,24 @@ function PickerBody({ initial, onClose, onPick }) {
 
           {showResults ? (
             <View style={styles.results}>
-              {results.some((r) => r.similar) && !results.some((r) => !r.similar && r.source !== 'phone') ? (
+              {allResults.some((r) => r.similar) && !allResults.some((r) => !r.similar && r.source !== 'phone') ? (
                 <Text style={styles.similarNote}>No exact match for “{query.trim()}”. These have a similar name, so check the pin and drag the map if needed. For an exact point, paste a Google Maps link.</Text>
               ) : null}
-              {results.length ? (
+              {allResults.length ? (
                 <FlatList
-                  data={results}
+                  data={allResults}
                   keyExtractor={(p) => p.id}
                   keyboardShouldPersistTaps="handled"
                   style={{ maxHeight: 290 }}
                   renderItem={({ item }) => (
                     <TouchableOpacity style={styles.resultRow} onPress={() => choose(item)}>
-                      <View style={styles.resultIcon}><Ionicons name="location" size={16} color={Brand.primary} /></View>
+                      <View style={styles.resultIcon}><Ionicons name={item.source === 'org' ? 'business' : 'location'} size={16} color={Brand.primary} /></View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
                         {item.detail ? <Text style={styles.resultDetail} numberOfLines={2}>{item.detail}</Text> : null}
+                        {item.source === 'org' ? (
+                          <View style={[styles.tag, styles.tagOrg]}><Text style={[styles.tagText, styles.tagOrgText]}>{item.mine ? 'Your organisation' : 'Registered organisation'}</Text></View>
+                        ) : null}
                         {item.similar || item.source === 'phone' ? (
                           <View style={[styles.tag, item.source === 'phone' && styles.tagPhone]}>
                             <Text style={[styles.tagText, item.source === 'phone' && styles.tagPhoneText]}>
@@ -472,7 +533,7 @@ function PickerBody({ initial, onClose, onPick }) {
                 {place.source === 'org' || place.source === 'notable' ? (
                   <View style={[styles.tag, place.source === 'org' ? styles.tagOrg : styles.tagPhone]}>
                     <Text style={[styles.tagText, place.source === 'org' ? styles.tagOrgText : styles.tagPhoneText]}>
-                      {place.source === 'org' ? 'Registered organisation' : 'Well-known place nearby'}
+                      {place.source === 'org' ? (place.mine ? 'Your organisation' : 'Registered organisation') : 'Well-known place nearby'}
                     </Text>
                   </View>
                 ) : null}
@@ -499,10 +560,10 @@ function PickerBody({ initial, onClose, onPick }) {
   );
 }
 
-export default function LocationPicker({ visible, initial, onClose, onPick }) {
+export default function LocationPicker({ visible, initial, title = 'Pick the venue', onClose, onPick }) {
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      {visible ? <PickerBody initial={initial} onClose={onClose} onPick={onPick} /> : null}
+    <Modal visible={visible} animationType={isWeb ? 'fade' : 'slide'} transparent={isWeb} onRequestClose={onClose} statusBarTranslucent>
+      {visible ? <PickerBody initial={initial} title={title} onClose={onClose} onPick={onPick} /> : null}
     </Modal>
   );
 }
