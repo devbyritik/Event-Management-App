@@ -7,11 +7,13 @@ export const CATEGORIES = [
   { value: 'Seminar', label: 'Seminar / Talk', icon: 'mic-outline' },
   { value: 'Cultural', label: 'Cultural', icon: 'musical-notes-outline' },
   { value: 'Sports', label: 'Sports', icon: 'football-outline' },
+  { value: 'Fest', label: 'Annual Function / Fest', icon: 'balloon-outline' },
   { value: 'Other', label: 'Other', icon: 'sparkles-outline' },
 ];
 
-// Subcategories ("activities") suggested for each category. An organiser picks the ones their
-// event offers (and can add their own); participants then choose which of them they register for.
+// Activities suggested for each category. An organiser can pick from ANY category (a fest has sports,
+// cultural and technical activities together) and add their own; the event's own category comes
+// first in the list. Participants then choose which of them they register for.
 export const SUBCATEGORIES = {
   Technical: ['Coding Contest', 'Quiz', 'Paper Presentation', 'Project Expo', 'Debugging', 'Web Design', 'Robotics', 'Tech Talk'],
   Hackathon: ['Web Development', 'Mobile Apps', 'AI / ML', 'IoT & Hardware', 'Blockchain', 'Cyber Security', 'Open Innovation'],
@@ -19,11 +21,18 @@ export const SUBCATEGORIES = {
   Seminar: ['Keynote', 'Panel Discussion', 'Guest Lecture', 'Q&A Session', 'Career Talk'],
   Cultural: ['Solo Singing', 'Group Singing', 'Solo Dance', 'Group Dance', 'Drama', 'Poetry', 'Painting', 'Photography', 'Fashion Show', 'Stand-up Comedy'],
   Sports: ['Cricket', 'Football', 'Basketball', 'Volleyball', 'Badminton', 'Table Tennis', 'Chess', 'Athletics', 'Kabaddi', 'Carrom'],
+  Fest: ['Hackathon', 'Treasure Hunt', 'Talent Show', 'Gaming', 'Debate', 'Rangoli', 'Food Stall'],
   Other: [],
 };
 
-export const MAX_ACTIVITIES = 20; // per event
+export const MAX_ACTIVITIES = 50; // per event
 export const MAX_ACTIVITY_LENGTH = 40; // characters per activity name
+
+// Every suggested activity, grouped: [{ value, label, group }], the given category's group first.
+export function activityOptions(category) {
+  const groups = CATEGORIES.map((c) => c.value).sort((a, b) => Number(b === category) - Number(a === category));
+  return groups.flatMap((g) => (SUBCATEGORIES[g] || []).map((name) => ({ value: name, label: name, group: g === 'Fest' ? 'Fest specials' : categoryOf(g).label })));
+}
 
 export const categoryOf = (value) => CATEGORIES.find((c) => c.value === value) || null;
 

@@ -1,5 +1,6 @@
 import { Btn, Chip, Empty, Loading, Meta, Page, Pager, Poster, Row, Tabs, usePages, whenText } from './kit';
 import { toDate } from '../constants/rewards';
+import { joinLabel } from '../lib/registrations';
 
 export default function MyEventsWeb({ items, loaded, filter, setFilter, filters, now, durationText }) {
   const [shown, pager] = usePages(items, 5, filter);
@@ -21,7 +22,7 @@ export default function MyEventsWeb({ items, loaded, filter, setFilter, filters,
                   <Row gap={10}><h3>{r.eventName}</h3><Chip tone={live ? 'red' : ended ? 'grey' : ''}>{live ? (end ? `Live, ends in ${durationText(end.getTime() - now)}` : 'Live now') : ended ? 'Ended' : start ? `Starts in ${durationText(start.getTime() - now)}` : 'Date to be announced'}</Chip></Row>
                   <Meta icon="clock">{whenText(r.eventStartDate)}</Meta>
                   <Meta icon="pin">{r.location}</Meta>
-                  <Meta icon={r.type === 'Team' ? 'users' : 'user'}>{r.teamName ? `Team ${r.teamName}` : r.type === 'Team' ? 'Team' : 'Solo'}</Meta>
+                  <Meta icon={r.type === 'Team' ? 'users' : 'user'}>{r.joins ? r.joins.map(joinLabel).join(', ') : r.teamName ? `Team ${r.teamName}` : r.type === 'Team' ? 'Team' : 'Solo'}</Meta>
                 </div>
                 <Row><Btn kind="g" href={`/event/${r.eventId}`}>Details</Btn>{ended ? null : <Btn icon="qr" href={`/tickets/${r.id}`}>View ticket</Btn>}</Row>
               </div>

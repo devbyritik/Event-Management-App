@@ -3,7 +3,7 @@
 // same code as in the app (onScanned in app/scanTickets/[id].jsx).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDateTime } from '../constants/rewards';
-import { HOLDER_ROLE_LABEL } from '../lib/tickets';
+import { HOLDER_ROLE_LABEL, isDaily } from '../lib/tickets';
 import { loadScript } from '../lib/webFiles';
 import { Btn, Card, Empty, Icon, Loading, Note, Page, Split } from './kit';
 
@@ -142,7 +142,7 @@ export default function ScanTickets({ state, event, busy, result, look, admitted
   }
   const t = result?.ticket;
   return (
-    <Page title="Scan tickets" sub={`${event.title}, ends ${formatDateTime(event.endDate)}`} back={back}>
+    <Page title="Scan tickets" sub={`${event.title}, ends ${formatDateTime(event.endDate)}${isDaily(event) ? '. Each ticket works once a day' : ''}`} back={back}>
       <Split
         main={(
           <div className="w-cam">
@@ -171,7 +171,7 @@ export default function ScanTickets({ state, event, busy, result, look, admitted
                       {t.teamName && t.memberNames?.length ? <p>{t.memberNames.join(', ')}</p> : null}
                     </>
                   ) : null}
-                  <p>{result.code === 'used' && t?.checkedInAt ? `Checked in ${formatDateTime(t.checkedInAt)}${t.checkedInByName ? ` by ${t.checkedInByName}` : ''}.` : result.message}</p>
+                  <p>{result.code === 'used' && t?.checkedInAt && !isDaily(event) ? `Checked in ${formatDateTime(t.checkedInAt)}${t.checkedInByName ? ` by ${t.checkedInByName}` : ''}.` : result.message}</p>
                   <Btn icon="qr" full onClick={onNext}>Scan next</Btn>
                 </div>
               </Card>

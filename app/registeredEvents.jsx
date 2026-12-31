@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand, Radius } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import useNow from '../hooks/useNow';
-import { useMyRegistrations } from '../lib/registrations';
+import { joinLabel, useMyRegistrations } from '../lib/registrations';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -130,7 +130,7 @@ const RegisteredEventsScreen = () => {
                         <View style={styles.metaRow}>
                             <Ionicons name={item.type === 'Team' ? 'people-outline' : 'person-outline'} size={13} color={Brand.primary} />
                             <Text style={[styles.meta, { color: Brand.primary, fontWeight: '700' }]} numberOfLines={1}>
-                                {item.teamName ? `Team: ${item.teamName}` : item.type === 'Team' ? 'Team' : 'Solo'}
+                                {item.joins ? item.joins.map(joinLabel).join(', ') : item.teamName ? `Team: ${item.teamName}` : item.type === 'Team' ? 'Team' : 'Solo'}
                             </Text>
                         </View>
                         {status ? (

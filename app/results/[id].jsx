@@ -2,6 +2,8 @@
 // (position or participation) and award leaderboard points. Each place can have SEVERAL winners
 // (ties). For team events whole TEAMS are picked: every member gets that position's
 // certificate, points and medal, so the leaderboard ranks people, not teams.
+// Events with an activity plan: first the list of activities; each one is published on its own once
+// it has ended.
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
@@ -13,19 +15,33 @@ import { POINTS, POSITION_META } from '../../constants/rewards';
 import { canApproveEvent, canCreateEvents } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
-import { hasEventEnded, loadCoordinators, loadEntries, publishResults } from '../../lib/results';
+import useNow from '../../hooks/useNow';
+import { timeLabel } from '../../lib/activityPlan';
+import { activityStates, hasEventEnded, loadCoordinators, loadEntries, publishResults } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import CertificateDesignPicker from '../../components/CertificateDesignPicker';
 import { sampleCertificate, takePendingPick } from '../../lib/certificateTemplates';
+
+const STATES = {
+  ready: { text: 'Ready to publish', color: Brand.primary, bg: Brand.primarySoft },
+  published: { text: 'Published', color: Brand.success, bg: Brand.successSoft },
+  running: { text: 'Not ended yet', color: Brand.textMuted, bg: Brand.surfaceAlt },
+  empty: { text: 'No one joined', color: Brand.textMuted, bg: Brand.surfaceAlt },
+};
+
+// Nothing left to publish: only the co-ordinators' certificates.
+const FINISH = 'finish';
 
 export default function PublishResultsScreen() {
   const { id } = useLocalSearchParams();
   const { user } = useAuth();
   const router = useRouter();
+  const now = useNow(30000);
 
   const [event, setEvent] = useState(null);
-  const [entries, setEntries] = useState([]);
-  const [coordinators, setCoordinators] = useState([]);
+  const [allEntries, setAllEntries] = useState([]);
+  const [activityId, setActivityId] = useState(null); // the activity being published, or FINISH
+  const [crew, setCrew] = useState([]);
   const [positions, setPositions] = useState({ 1: [], 2: [], 3: [] });
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
@@ -55,10 +71,11 @@ export default function PublishResultsScreen() {
         const allowed = canApproveEvent(user, e) || (canCreateEvents(user.role) && e.organizerId === user.uid);
         if (!allowed) { setError('Only the event organizer or an admin can publish results.'); return; }
         if (e.resultsPublished) { setError('Results for this event are already published.'); return; }
-        if (!hasEventEnded(e)) { setError('Results can be published after the event ends.'); return; }
-        const [people, crew] = await Promise.all([loadEntries(e.id), loadCoordinators(e)]);
-        setEntries(people);
-        setCoordinators(crew);
+        const planned = activityStates(e).length > 0;
+        if (!planned && !hasEventEnded(e)) { setError('Results can be published after the event ends.'); return; }
+        const [people, staff] = await Promise.all([loadEntries(e.id), loadCoordinators(e)]);
+        setAllEntries(people);
+        setCrew(staff);
       } catch (err) {
         console.error('Load results error:', err);
         setError('Could not load participants. ' + err.message);
@@ -67,6 +84,25 @@ export default function PublishResultsScreen() {
       }
     })();
   }, [id, user]);
+
+  // Activities and where each one stands ([] = the event has no plan).
+  const counts = {};
+  allEntries.forEach((e) => { if (e.activityId) counts[e.activityId] = (counts[e.activityId] || 0) + 1; });
+  const activities = activityStates(event, now, counts).sort((a, b) => a.start - b.start);
+  const activity = activities.find((a) => a.id === activityId) || null;
+  // The last one also finishes the event and gives the co-ordinators their certificates.
+  const last = !activities.length || activities.every((a) => a.id === activityId || a.state === 'published' || a.state === 'empty');
+  const finishing = activityId === FINISH;
+  const canFinish = activities.length > 0 && hasEventEnded(event, now) && activities.every((a) => a.state === 'published' || a.state === 'empty');
+  const entries = finishing ? [] : activity ? allEntries.filter((e) => e.activityId === activity.id) : allEntries;
+  const coordinators = last ? crew : [];
+  // What the certificates and the design check use: the activity's name and time.
+  const shownEvent = activity ? { ...event, title: `${activity.name}, ${event.title}`, activityName: activity.name, startDate: activity.start, endDate: activity.end } : event;
+
+  const openActivity = (a) => {
+    setPositions({ 1: [], 2: [], 3: [] });
+    setActivityId(a.id);
+  };
 
   const positionOf = (regId) => [1, 2, 3].find((p) => positions[p].includes(regId)) || null;
   const winnersOf = (p) => positions[p].map((regId) => entries.find((x) => x.regId === regId)).filter(Boolean);
@@ -87,7 +123,7 @@ export default function PublishResultsScreen() {
 
   // Certificates with real names from this event, for the design previews.
   const sampleFor = (kind, person, entry) => ({
-    ...sampleCertificate(kind, { event, team: isTeamEvent }),
+    ...sampleCertificate(kind, { event: kind === 'coordinator' ? event : shownEvent, team: isTeamEvent }),
     ...(person ? { recipientName: person.name, recipientOrgName: person.orgName, teamName: entry?.teamName || null } : {}),
   });
   const topPlace = [1, 2, 3].find((p) => positions[p].length);
@@ -98,7 +134,7 @@ export default function PublishResultsScreen() {
     participation: sampleFor('participation', firstOther?.people[0], firstOther),
     coordinator: sampleFor('coordinator', coordinators[0]),
   };
-  const nobody = entries.length === 0 && coordinators.length === 0;
+  const nobody = !finishing && entries.length === 0 && coordinators.length === 0;
 
   const winnersCount = [1, 2, 3].reduce((n, p) => n + positions[p].length, 0);
   const winnerWord = isTeamEvent ? 'team' : 'winner';
@@ -125,9 +161,10 @@ export default function PublishResultsScreen() {
         { type: 'warning' },
       );
     }
+    const needsDesign = entries.length > 0 || coordinators.length > 0;
     const missing = [1, 2, 3].filter((p) => !positions[p].length && entries.length >= p);
     const lines = [
-      `${peopleCount} participant${peopleCount !== 1 ? 's' : ''} will receive a certificate.`,
+      finishing ? '' : `${peopleCount} participant${peopleCount !== 1 ? 's' : ''} will receive a certificate.`,
       ...[1, 2, 3].filter((p) => positions[p].length).map((p) => {
         const list = winnersOf(p)
           .map((e) => `${entryLabel(e)}${e.teamName ? ` (${e.people.length} member${e.people.length !== 1 ? 's' : ''})` : ''}`)
@@ -136,21 +173,26 @@ export default function PublishResultsScreen() {
       }),
       missing.length ? `\nNo winner chosen for: ${missing.map((p) => POSITION_META[p].label).join(', ')}.` : '',
       coordinators.length ? `🤝 ${coordinators.length} co-ordinator${coordinators.length !== 1 ? 's' : ''} will receive a certificate.` : '',
-      `\nDesign: ${design.mode === 'single' ? 'one for all' : 'separate for winners, participants and co-ordinators'}. Have you checked the preview?`,
+      needsDesign && `\nDesign: ${design.mode === 'single' ? 'one for all' : 'separate for winners, participants and co-ordinators'}. Have you checked the preview?`,
       '\nThis cannot be undone.',
-    ];
-    appAlert('Publish results?', lines.join('\n'), [
+    ].filter(Boolean);
+    appAlert(activity ? `Publish results of ${activity.name}?` : finishing ? 'Finish this event?' : 'Publish results?', lines.join('\n'), [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Publish', onPress: doPublish },
+      { text: finishing ? 'Finish' : 'Publish', onPress: doPublish },
     ], { type: 'confirm' });
   };
 
   const doPublish = async () => {
     setPublishing(true);
     try {
-      const { issued } = await publishResults({ event, entries, coordinators, positions, actor: user, templateIds });
-      appAlert('Results published 🎉', `${issued} certificate${issued !== 1 ? 's' : ''} issued and points added to the leaderboard.`);
-      router.back();
+      const { issued } = await publishResults({ event, entries, coordinators, positions, actor: user, templateIds, activity, last });
+      appAlert(
+        activity ? `${activity.name}: results published 🎉` : finishing ? 'Event finished' : 'Results published 🎉',
+        `${issued} certificate${issued !== 1 ? 's' : ''} issued${finishing ? '' : ' and points added to the leaderboard'}.${activity && last ? ' That was the last activity, so the event is finished.' : ''}`,
+      );
+      if (last) { router.back(); return; }
+      setEvent((e) => ({ ...e, activityResults: { ...e.activityResults, [activity.id]: { people: peopleCount } } }));
+      setActivityId(null);
     } catch (err) {
       console.error('Publish results error:', err);
       appAlert('Could not publish results', 'Nothing was lost — you can safely try again.\n\n' + err.message, undefined, { type: 'error' });
@@ -171,6 +213,45 @@ export default function PublishResultsScreen() {
         <View style={styles.emptyIcon}><Ionicons name="alert-circle-outline" size={32} color={Brand.warning} /></View>
         <Text style={styles.emptyText}>{error}</Text>
       </View>
+    );
+  }
+
+  if (activities.length && !activity && !finishing) {
+    return (
+      <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+        {header}
+        <FlatList
+          data={activities}
+          keyExtractor={(a) => a.id}
+          contentContainerStyle={{ padding: 16 }}
+          ListHeaderComponent={
+            <View style={{ marginBottom: 16 }}>
+              <Text style={styles.title}>{event.title}</Text>
+              <Text style={styles.sub}>Choose an activity to declare its results. You can publish each one as soon as it has ended, or all of them after the whole event.</Text>
+            </View>
+          }
+          renderItem={({ item: a }) => {
+            const look = STATES[a.state];
+            const n = counts[a.id] || 0;
+            return (
+              <TouchableOpacity style={[styles.row, a.state !== 'ready' && { opacity: 0.75 }]} onPress={() => openActivity(a)} disabled={a.state !== 'ready'} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={`${a.name}, ${look.text}`}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>{a.name}</Text>
+                  <Text style={styles.meta}>{timeLabel(a)}</Text>
+                  {n ? <Text style={styles.meta}>{n} {a.mode === 'solo' ? 'participant' : 'entr'}{a.mode === 'solo' ? (n !== 1 ? 's' : '') : (n !== 1 ? 'ies' : 'y')}</Text> : null}
+                </View>
+                <View style={[styles.state, { backgroundColor: look.bg }]}><Text style={[styles.stateText, { color: look.color }]}>{look.text}</Text></View>
+                {a.state === 'ready' ? <Ionicons name="chevron-forward" size={18} color={Brand.primary} style={{ marginLeft: 6 }} /> : null}
+              </TouchableOpacity>
+            );
+          }}
+          ListFooterComponent={canFinish ? (
+            <TouchableOpacity style={styles.finish} onPress={() => setActivityId(FINISH)} activeOpacity={0.85} accessibilityRole="button">
+              <Text style={styles.finishText}>{crew.length ? 'Give co-ordinators their certificates' : 'Finish the event'}</Text>
+            </TouchableOpacity>
+          ) : null}
+        />
+      </SafeAreaView>
     );
   }
 
@@ -221,13 +302,21 @@ export default function PublishResultsScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 24, flexGrow: 1 }}
         ListHeaderComponent={
           <View>
-            <Text style={styles.title}>{event.title}</Text>
+            {activity || finishing ? (
+              <TouchableOpacity style={styles.all} onPress={() => setActivityId(null)} disabled={publishing} hitSlop={8} accessibilityRole="button">
+                <Ionicons name="arrow-back" size={16} color={Brand.primary} />
+                <Text style={styles.allText}>All activities</Text>
+              </TouchableOpacity>
+            ) : null}
+            <Text style={styles.title}>{shownEvent.title}</Text>
+            {finishing ? <Text style={styles.sub}>Every activity is done. This gives the co-ordinators their certificates and finishes the event.</Text> : (
             <Text style={styles.sub}>
               {isTeamEvent
                 ? 'Tap 1, 2 or 3 to choose the winning teams. A place can have more than one team, and every member gets that place’s points. Everyone else gets a participation certificate.'
                 : 'Tap 1, 2 or 3 to choose the winners. A place can have more than one person. Everyone else gets a participation certificate.'}
             </Text>
-            <View style={styles.podium}>
+            )}
+            {finishing ? null : <View style={styles.podium}>
               {[1, 2, 3].map((p) => {
                 const who = winnersOf(p);
                 return (
@@ -245,26 +334,26 @@ export default function PublishResultsScreen() {
                   </View>
                 );
               })}
-            </View>
-            <View style={styles.infoRow}>
+            </View>}
+            {finishing ? null : <View style={styles.infoRow}>
               <Ionicons name="ribbon-outline" size={15} color={Brand.primary} />
-              <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each</Text>
-            </View>
+              <Text style={styles.infoText}>Participation: +{POINTS.participation} pts each{activity ? ', once for the whole event' : ''}</Text>
+            </View>}
             <View style={styles.infoRow}>
               <Ionicons name="people-outline" size={15} color={Brand.primary} />
               <Text style={[styles.infoText, { flex: 1 }]}>
-                {coordinators.length
+                {!last ? 'Co-ordinators get their certificate with the last activity.' : coordinators.length
                   ? `Co-ordinators who get a certificate: ${coordinators.map((c) => c.name).join(', ')}`
                   : 'No event co-ordinators added. Add them in Manage Events → event team to give them certificates.'}
               </Text>
             </View>
-            <CertificateDesignPicker user={user} event={event} isTeamEvent={isTeamEvent} samples={samples} value={design} onChange={setDesign} />
-            <Text style={styles.section}>
+            <CertificateDesignPicker user={user} event={shownEvent} isTeamEvent={isTeamEvent} samples={samples} value={design} onChange={setDesign} />
+            {finishing ? null : <Text style={styles.section}>
               {isTeamEvent ? `TEAMS & PARTICIPANTS (${entries.length} · ${peopleCount} people)` : `PARTICIPANTS (${peopleCount})`}
-            </Text>
+            </Text>}
           </View>
         }
-        ListEmptyComponent={
+        ListEmptyComponent={finishing ? null :
           <View style={styles.centered}>
             <Ionicons name="people-outline" size={36} color={Brand.textSubtle} />
             <Text style={styles.emptyText}>No one registered for this event.</Text>
@@ -281,7 +370,7 @@ export default function PublishResultsScreen() {
           {publishing ? <ActivityIndicator color="#fff" /> : (
             <>
               <Ionicons name="trophy" size={18} color="#fff" />
-              <Text style={styles.publishText}>Publish results · {winnersCount} {winnerWord}{winnersCount !== 1 ? 's' : ''}</Text>
+              <Text style={styles.publishText}>{finishing ? 'Finish event' : `Publish results · ${winnersCount} ${winnerWord}${winnersCount !== 1 ? 's' : ''}`}</Text>
             </>
           )}
         </TouchableOpacity>
@@ -291,6 +380,12 @@ export default function PublishResultsScreen() {
 }
 
 const styles = StyleSheet.create({
+  finish: { backgroundColor: Brand.primary, borderRadius: Radius.md, paddingVertical: 14, alignItems: 'center', marginTop: 8 },
+  finishText: { color: Brand.onPrimary, fontWeight: '700', fontSize: 15.5 },
+  all: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
+  allText: { color: Brand.primary, fontWeight: '700', fontSize: 14 },
+  state: { borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 5, marginLeft: 8 },
+  stateText: { fontSize: 12, fontWeight: '700' },
   container: { flex: 1, backgroundColor: Brand.canvas },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
   emptyIcon: { width: 70, height: 70, borderRadius: 35, backgroundColor: Brand.warningSoft, alignItems: 'center', justifyContent: 'center' },

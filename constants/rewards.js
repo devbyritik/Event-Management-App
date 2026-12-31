@@ -47,6 +47,9 @@ export const certificateId = (eventId, userId) => `${eventId}_${userId}`;
 // A co-ordinator's certificate has its own id, so someone who also took part keeps both.
 export const coordinatorCertificateId = (eventId, userId) => `${eventId}_${userId}_coordinator`;
 
+// Events with an activity plan: one certificate per person per activity.
+export const activityCertificateId = (eventId, userId, activityId) => `${eventId}_${userId}_${activityId}`;
+
 // Safe date helper for Firestore Timestamps / Dates / missing values.
 export const toDate = (value) => {
   if (!value) return null;

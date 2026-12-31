@@ -373,7 +373,7 @@ export function EventCard({ event, now }) {
         <Meta icon="pin">{event.location}</Meta>
         <Meta icon={event.orgId ? 'building' : 'globe'}>{event.orgName || 'Open event'}</Meta>
         <div className="w-evfoot">
-          <span>{[categoryOf(event.category)?.label, event.type === 'Team' ? 'Team' : 'Solo'].filter(Boolean).join(', ')}</span>
+          <span>{[categoryOf(event.category)?.label, event.activityPlan?.length ? plural(event.activityPlan.length, 'activity', 'activities') : event.type === 'Team' ? 'Team' : 'Solo'].filter(Boolean).join(', ')}</span>
           <strong className={fee > 0 ? '' : 'w-free'}>{fee > 0 ? `₹${fee}` : 'Free'}</strong>
         </div>
       </div>

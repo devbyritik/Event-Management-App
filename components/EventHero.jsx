@@ -19,7 +19,7 @@ function Details({ event, size, team, onPoster }) {
         <View style={[styles.chip, onPoster && styles.chipOnPoster]}>
           <Ionicons name={team ? 'people' : 'person'} size={12} color={Brand.heroText} />
           <Text style={styles.chipText}>
-            {team ? 'Team' : 'Individual'}
+            {event.activityPlan?.length ? `${event.activityPlan.length} activities` : team ? 'Team' : 'Individual'}
             {team && size?.set ? ` · ${size.min === size.max ? size.min : `${size.min}–${size.max}`} members` : ''}
           </Text>
         </View>

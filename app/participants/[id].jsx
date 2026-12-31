@@ -17,7 +17,7 @@ import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { appAlert } from '../../lib/dialog';
-import { ROW_LABEL, buildParticipantRows, exportParticipantRows, loadProfiles, profileIdsOf } from '../../lib/participants';
+import { ROW_LABEL, activitiesOf, buildParticipantRows, daysIn, exportParticipantRows, loadProfiles, profileIdsOf } from '../../lib/participants';
 import { isEventCrew } from '../../lib/eventCrew';
 import { eventTicketsQuery } from '../../lib/tickets';
 
@@ -159,7 +159,7 @@ export default function ParticipantsScreen() {
         term={term} setTerm={setTerm} filter={filter} setFilter={setFilter} kind={kind} setKind={setKind} activity={activityOn} setActivity={setActivity} activities={activityList}
         ended={ended} exporting={exporting} onExport={doExport} selected={selected} setSelected={setSelected} detail={picked} profile={profile}
         email={profile.email && !String(profile.email).endsWith('@techfest.app') ? profile.email : ''}
-        teammates={picked?.team ? rows.filter((r) => r.regId === picked.regId && r.key !== picked.key) : []}
+        teammates={picked?.team && !picked.joins ? rows.filter((r) => r.regId === picked.regId && r.key !== picked.key) : []}
       />
     );
   }
@@ -186,15 +186,15 @@ export default function ParticipantsScreen() {
       <View style={{ flex: 1 }}>
         <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
         <Text style={styles.sub} numberOfLines={1}>
-          {ROW_LABEL[item.role] || 'Participant'}{item.team ? ` · ${item.team}` : ''}{item.phone ? ` · ${item.phone}` : ''}
+          {ROW_LABEL[item.role] || 'Participant'}{item.team && !item.joins ? ` · ${item.team}` : ''}{item.phone ? ` · ${item.phone}` : ''}
         </Text>
         {item.activities.length ? (
           <View style={styles.actRow}>
             <Ionicons name="layers-outline" size={11} color={Brand.primary} />
-            <Text style={styles.actText} numberOfLines={1}>{item.activities.join(' · ')}</Text>
+            <Text style={styles.actText} numberOfLines={1}>{activitiesOf(item).join(' · ')}</Text>
           </View>
         ) : null}
-        {!item.ticketId && item.role !== 'member' ? <Text style={[styles.sub, { color: Brand.warning }]}>Ticket not issued yet</Text> : null}
+        {!item.ticketId && (item.joins || item.role !== 'member') ? <Text style={[styles.sub, { color: Brand.warning }]}>Ticket not issued yet</Text> : null}
       </View>
       {item.checkedIn ? (
         <View style={styles.inBadge}>
@@ -210,7 +210,7 @@ export default function ParticipantsScreen() {
   const detail = selected ? rows.find((r) => r.key === selected.key) || selected : null; // live check-in status
   const prof = (detail?.uid && profiles[detail.uid]) || {};
   const email = prof.email && !String(prof.email).endsWith('@techfest.app') ? prof.email : '';
-  const teammates = detail && detail.team ? rows.filter((r) => r.regId === detail.regId && r.key !== detail.key) : [];
+  const teammates = detail && detail.team && !detail.joins ? rows.filter((r) => r.regId === detail.regId && r.key !== detail.key) : [];
   const openLink = (url) => Linking.openURL(url).catch(() => appAlert('Could not open', 'No app was found for this action.'));
 
   return (
@@ -386,7 +386,7 @@ export default function ParticipantsScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sheetTitle} numberOfLines={2}>{detail.name}</Text>
-                <Text style={styles.sub}>{ROW_LABEL[detail.role] || 'Participant'}{detail.team ? ` · Team ${detail.team}` : ''}</Text>
+                <Text style={styles.sub}>{ROW_LABEL[detail.role] || 'Participant'}{detail.team && !detail.joins ? ` · Team ${detail.team}` : ''}</Text>
               </View>
               <View style={[styles.statusPill, { backgroundColor: detail.checkedIn ? Brand.successSoft : Brand.surfaceAlt }]}>
                 <Ionicons name={detail.checkedIn ? 'checkmark-circle' : 'time-outline'} size={13} color={detail.checkedIn ? Brand.success : Brand.textMuted} />
@@ -396,9 +396,14 @@ export default function ParticipantsScreen() {
             <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
               {detail.activities.length ? (
                 <View style={styles.detailActs}>
-                  {detail.activities.map((a) => (
+                  {activitiesOf(detail).map((a) => (
                     <View key={a} style={styles.actChip}><Ionicons name="layers-outline" size={12} color={Brand.primary} /><Text style={styles.actChipText}>{a}</Text></View>
                   ))}
+                </View>
+              ) : null}
+              {detail.details.length ? (
+                <View style={styles.infoCard}>
+                  {detail.details.map((d) => <InfoRow key={d.key} icon="musical-notes-outline" label={d.key} value={d.value} />)}
                 </View>
               ) : null}
               <View style={styles.infoCard}>
@@ -411,8 +416,9 @@ export default function ParticipantsScreen() {
               <View style={styles.infoCard}>
                 <InfoRow icon="person-outline" label="Registered by" value={detail.registeredBy || ''} />
                 <InfoRow icon="calendar-outline" label="Registered on" value={toDate(detail.registeredOn) ? formatDateTime(detail.registeredOn) : ''} />
-                <InfoRow icon="qr-code-outline" label="Ticket" value={detail.ticketId ? `#${detail.ticketId.slice(-8).toUpperCase()}${detail.team ? ' (team ticket)' : ''}` : 'Not issued yet'} />
+                <InfoRow icon="qr-code-outline" label="Ticket" value={detail.ticketId ? `#${detail.ticketId.slice(-8).toUpperCase()}${detail.team && !detail.joins ? ' (team ticket)' : ''}` : 'Not issued yet'} />
                 <InfoRow icon="checkmark-done-outline" label="Checked in" value={detail.checkedIn ? `${toDate(detail.checkedInAt) ? formatDateTime(detail.checkedInAt) : 'Yes'}${detail.checkedInBy ? ` · by ${detail.checkedInBy}` : ''}` : ''} />
+                <InfoRow icon="calendar-number-outline" label="Days attended" value={daysIn(detail)} />
               </View>
               {teammates.length ? (
                 <View style={styles.infoCard}>

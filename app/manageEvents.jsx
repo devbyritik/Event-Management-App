@@ -26,7 +26,7 @@ import { canApproveEvent, canCreateEvents, isOrgAdmin, isSysAdmin } from '../con
 import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import useNow from '../hooks/useNow';
-import { hasEventEnded } from '../lib/results';
+import { hasEventEnded, hasResultsToPublish } from '../lib/results';
 import { appAlert } from '../lib/dialog';
 import { hasCount, hasLimit, startRegisteredCount } from '../lib/capacity';
 import { useMyCrewEvents } from '../lib/eventCrew';
@@ -111,7 +111,7 @@ export default function ManageEventsScreen() {
     return () => unsub();
   }, [user, creator, sys, orgAdmin, myOrg, noOrg]);
 
-  const needsResults = (e) => e.status === 'approved' && hasEventEnded(e, now) && !e.resultsPublished && runsFully(e);
+  const needsResults = (e) => e.status === 'approved' && hasResultsToPublish(e, now) && runsFully(e);
 
   const lists = useMemo(() => ({
     results: events.filter(needsResults),

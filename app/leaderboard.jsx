@@ -1,6 +1,7 @@
 // Leaderboard — individual people only (team members each earn their own points, so teams are
 // never ranked). Everyone can see the ranking and their OWN rank.
 // Dense ranking: equal points share a place (300, 300, 250 → 1st, 1st, 2nd), so ties for
+// People who belong to an organisation also get a tab with only their organisation's ranking.
 // 1st / 2nd / 3rd all get that place's medal. Points come from published event results.
 //
 // "Night stage" design: dark stage with spotlights and the podium (people sharing a place stand
@@ -9,7 +10,6 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,8 +17,7 @@ import Svg, { Defs, Ellipse, LinearGradient as SvgGradient, Polygon, RadialGradi
 import { Brand } from '../constants/brand';
 import { POINTS } from '../constants/rewards';
 import { useAuth } from '../context/Authcontext';
-import { db } from '../firebaseConfig';
-import { getMyRank, withRanks } from '../lib/leaderboard';
+import { getMyRank, watchTop } from '../lib/leaderboard';
 
 const TOP_N = 20;
 
@@ -154,26 +153,34 @@ export default function LeaderboardScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [rows, setRows] = useState([]);
-  const [mine, setMine] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const myOrg = user?.orgId || '';
+  const [tab, setTab] = useState('global'); // 'org' | 'global'
+  const orgId = tab === 'org' ? myOrg : '';
+  const [board, setBoard] = useState({ orgId: null, rows: [] });
+  const [standing, setStanding] = useState({ orgId: null, mine: null });
+  const loading = board.orgId !== orgId;
+  const rows = loading ? [] : board.rows;
+  const mine = standing.orgId === orgId ? standing.mine : null;
   const [refreshing, setRefreshing] = useState(false);
   const [morePlace, setMorePlace] = useState(null); // podium place whose extra tied names are open
 
   const loadMine = useCallback(async () => {
     if (!user) return;
-    try { setMine(await getMyRank(user.uid)); } catch (e) { console.error('Rank error:', e); }
-  }, [user]);
+    try { setStanding({ orgId, mine: await getMyRank(user.uid, orgId) }); } catch (e) { console.error('Rank error:', e); }
+  }, [user, orgId]);
 
+  // Only while signed in: this screen can still be open behind the profile when you log out, and
+  // the leaderboard can't be read without an account.
+  const uid = user?.uid;
   useEffect(() => {
-    const q = query(collection(db, 'leaderboard'), orderBy('points', 'desc'), limit(TOP_N));
-    const unsub = onSnapshot(q, (snap) => {
-      setRows(withRanks(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
-      setLoading(false);
-      loadMine();
-    }, (e) => { console.error('Leaderboard error:', e); setLoading(false); });
-    return () => unsub();
-  }, [loadMine]);
+    if (!uid) return undefined;
+    return watchTop({
+      orgId,
+      n: TOP_N,
+      onRows: (best) => { setBoard({ orgId, rows: best }); loadMine(); },
+      onError: (e) => { console.error('Leaderboard error:', e); setBoard({ orgId, rows: [] }); },
+    });
+  }, [uid, orgId, loadMine]);
 
   const onRefresh = async () => { setRefreshing(true); await loadMine(); setRefreshing(false); };
 
@@ -181,9 +188,9 @@ export default function LeaderboardScreen() {
   // Website: same data and actions, drawn for wide screens (see web/).
   if (Platform.OS === 'web') {
     const LeaderboardWeb = require('../web/Leaderboard').default;
-    return <LeaderboardWeb rows={rows} mine={mine} uid={user?.uid} loading={loading} topN={TOP_N} />;
+    return <LeaderboardWeb rows={rows} mine={mine} uid={user?.uid} loading={loading} topN={TOP_N} tab={tab} setTab={setTab} orgName={myOrg ? user?.orgName || 'My organisation' : ''} />;
   }
-  if (loading) return <View style={styles.centered}>{header}<ActivityIndicator size="large" color="#fff" /></View>;
+  if (board.orgId === null) return <View style={styles.centered}>{header}<ActivityIndicator size="large" color="#fff" /></View>;
 
   // People sharing each podium place (ties included); everyone else is listed below.
   // You come first in a tie, so you're one of the 2 shown on the podium.
@@ -205,6 +212,15 @@ export default function LeaderboardScreen() {
           <Text style={styles.topTitle}>Leaderboard</Text>
           <View style={styles.backBtn} />
         </View>
+        {myOrg ? (
+          <View style={styles.tabs} accessibilityRole="tablist">
+            {[['org', 'My organisation'], ['global', 'Global']].map(([k, label]) => (
+              <TouchableOpacity key={k} style={[styles.tab, tab === k && styles.tabOn]} onPress={() => setTab(k)} activeOpacity={0.85} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}>
+                <Text style={[styles.tabText, tab === k && styles.tabTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.podium}>
           <PodiumSlot n={2} group={place(2)} isMe={isMe} nameOf={nameOf} onMore={setMorePlace} />
           <PodiumSlot n={1} group={place(1)} isMe={isMe} nameOf={nameOf} onMore={setMorePlace} />
@@ -327,6 +343,11 @@ export default function LeaderboardScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: STAGE[0] },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: STAGE[1] },
+  tabs: { flexDirection: 'row', alignSelf: 'center', gap: 4, padding: 4, marginTop: 10, marginBottom: 14, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)' },
+  tab: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999 },
+  tabOn: { backgroundColor: '#FFFFFF' },
+  tabText: { color: '#E4DFFF', fontSize: 13.5, fontWeight: '700' },
+  tabTextOn: { color: '#3D2F9E' },
   // Stage
   stage: { paddingHorizontal: 12, paddingBottom: 26, overflow: 'hidden' },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 },

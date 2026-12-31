@@ -1,10 +1,10 @@
 import QRCode from 'react-native-qrcode-svg';
 import { chosenActivities } from '../constants/eventMeta';
 import { formatDateTime } from '../constants/rewards';
-import { HOLDER_ROLE_LABEL, ticketPayload } from '../lib/tickets';
+import { HOLDER_ROLE_LABEL, isDaily, isUsed, ticketPayload } from '../lib/tickets';
 import { Btn, Chip, Empty, Icon, Loading, Meta, Note, Page, Poster, Row, plural } from './kit';
 
-export default function TicketWeb({ user, ready, registration, event, tickets, secrets, ended, generating, genFailed, retry, qrRefs, onShare }) {
+export default function TicketWeb({ user, ready, registration, activities: joined, event, tickets, secrets, ended, generating, genFailed, retry, qrRefs, onShare }) {
   const back = { href: '/registeredEvents', label: 'My events' };
   if (!ready) return <Page title="Entry ticket" back={back}><Loading /></Page>;
   if (!registration) return <Page title="Entry ticket" back={back}><Empty icon="ticket" title="Ticket not found" text="It may belong to another account." /></Page>;
@@ -19,15 +19,17 @@ export default function TicketWeb({ user, ready, registration, event, tickets, s
         </Empty>
       ) : tickets.map((t) => {
         const secret = secrets[t.id];
-        const used = !!t.checkedIn;
+        const used = isUsed(t, event);
+        const daily = isDaily(event);
         return (
           <div key={t.id} className="w-pass w-ticketcard" style={{ width: '100%', maxWidth: 980, boxShadow: 'none', border: '1px solid #E9E5F5', display: 'flex', flexWrap: 'wrap' }}>
             <Poster event={event || { id: registration.eventId }} cols={5} rows={8} className="w-ticketart" />
             <div style={{ flex: '2 1 320px', padding: 32, display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-              <div><Chip tone={used ? 'ok' : ended ? 'bad' : 'ok'} icon={ended && !used ? 'x' : 'check'}>{used ? 'Checked in' : ended ? 'Expired' : 'Valid'}</Chip></div>
+              <div><Chip tone={used ? 'ok' : ended ? 'bad' : 'ok'} icon={ended && !used ? 'x' : 'check'}>{used ? (daily ? 'Checked in today' : 'Checked in') : ended ? 'Expired' : 'Valid'}</Chip></div>
               <h2 style={{ fontSize: 34, lineHeight: 1.1, overflowWrap: 'anywhere' }}>{title}</h2>
               <Meta icon="clock" strong>{formatDateTime(event?.startDate || registration.eventStartDate)}</Meta>
               <Meta icon="pin" strong>{event?.location || registration.location}</Meta>
+              {joined.length ? <div className="w-list">{joined.map((a) => <div key={a.id}><div className="w-strong">{a.label}</div><div className="w-sub">{[a.when, a.venue].filter(Boolean).join(', ')}</div></div>)}</div> : null}
               {activities.length ? <Row gap={8}>{activities.map((a) => <Chip key={a}>{a}</Chip>)}</Row> : null}
               <div style={{ borderTop: '1px solid #E9E5F5', paddingTop: 16 }}>
                 <div className="w-sub">{team ? `${HOLDER_ROLE_LABEL.team}, admits ${plural(t.teamSize || (t.memberNames || []).length || 1, 'person', 'people')}` : HOLDER_ROLE_LABEL.individual}</div>
@@ -39,7 +41,7 @@ export default function TicketWeb({ user, ready, registration, event, tickets, s
               {ended && !used ? <><Icon n="clock" s={44} c="#9A94B8" /><p className="w-mut">Expired with the event</p></>
                 : secret ? <div style={{ opacity: used ? 0.25 : 1 }}><QRCode value={ticketPayload(t.id, secret)} size={220} ecl="M" quietZone={10} backgroundColor="#FFFFFF" getRef={(c) => { qrRefs.current[t.id] = c; }} /></div>
                   : <><Icon n="lock" s={40} c="#9A94B8" /><p className="w-mut">QR not available</p></>}
-              {used ? <p className="w-strong">Checked in {t.checkedInAt ? formatDateTime(t.checkedInAt) : ''}</p> : !ended && secret ? <p className="w-mut" style={{ fontSize: 14 }}>Show this code at the entrance. It works once.</p> : null}
+              {used ? <p className="w-strong">Checked in {t.checkedInAt ? formatDateTime(t.checkedInAt) : ''}</p> : !ended && secret ? <p className="w-mut" style={{ fontSize: 14 }}>Show this code at the entrance. It works {daily ? 'once every day' : 'once'}.</p> : null}
               <span className="w-sub">Ticket #{t.id.slice(-8).toUpperCase()}</span>
               {secret && !ended && !used ? <Btn kind="s" icon="download" onClick={() => onShare(t)}>Save ticket image</Btn> : null}
             </div>

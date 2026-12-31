@@ -118,7 +118,7 @@ export default function ManageEventCard({
             <Text style={styles.bannerMetaText} numberOfLines={1}>{dateRange(start, end)}</Text>
             <View style={styles.typeTag}>
               <Ionicons name={item.type === 'Team' ? 'people' : 'person'} size={10} color="#fff" />
-              <Text style={styles.typeTagText}>{item.type === 'Team' ? 'TEAM' : 'INDIVIDUAL'}</Text>
+              <Text style={styles.typeTagText}>{item.activityPlan?.length ? `${item.activityPlan.length} ACTIVITIES` : item.type === 'Team' ? 'TEAM' : 'INDIVIDUAL'}</Text>
             </View>
           </View>
         </View>

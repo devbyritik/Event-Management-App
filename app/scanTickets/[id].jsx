@@ -17,7 +17,7 @@ import { canApproveEvent, canCreateEvents, isSysAdmin } from '../../constants/ro
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import { isEventCrew } from '../../lib/eventCrew';
-import { HOLDER_ROLE_LABEL, checkInTicket } from '../../lib/tickets';
+import { HOLDER_ROLE_LABEL, checkInTicket, isDaily } from '../../lib/tickets';
 
 const RESULT_STYLE = {
   ok: { color: Brand.success, bg: Brand.successSoft, icon: 'checkmark-circle', title: 'Entry allowed' },
@@ -127,7 +127,7 @@ export default function ScanTicketsScreen() {
 
       <View style={styles.topBar}>
         <Text style={styles.eventName} numberOfLines={1}>{event.title}</Text>
-        <Text style={styles.eventSub}>Ends {formatDateTime(event.endDate)} · Admitted this session: {admitted}</Text>
+        <Text style={styles.eventSub}>Ends {formatDateTime(event.endDate)}{isDaily(event) ? ' · One scan per day' : ''} · Admitted this session: {admitted}</Text>
       </View>
 
       <View style={styles.frameWrap} pointerEvents="none">
@@ -155,7 +155,7 @@ export default function ScanTicketsScreen() {
             </>
           ) : null}
           <Text style={styles.resultMsg}>
-            {result.code === 'used' && t?.checkedInAt
+            {result.code === 'used' && t?.checkedInAt && !isDaily(event)
               ? `Checked in ${formatDateTime(t.checkedInAt)}${t.checkedInByName ? ` by ${t.checkedInByName}` : ''}.`
               : result.message}
           </Text>

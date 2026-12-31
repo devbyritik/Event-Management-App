@@ -78,7 +78,7 @@ export default function FeaturedEventCard({ item, width, onPress }) {
             <View style={styles.chips}>
               <View style={styles.typeChip}>
                 <Ionicons name={team ? 'people' : 'person'} size={11} color="#fff" />
-                <Text style={styles.typeChipText}>{team ? 'Team' : 'Individual'}</Text>
+                <Text style={styles.typeChipText}>{item.activityPlan?.length ? `${item.activityPlan.length} activities` : team ? 'Team' : 'Individual'}</Text>
               </View>
               {!!item.category && <Text style={styles.category} numberOfLines={1}>{String(item.category)}</Text>}
             </View>

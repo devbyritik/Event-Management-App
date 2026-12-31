@@ -21,18 +21,21 @@ import { getDownloadURL, ref } from 'firebase/storage';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import ActivityPlanEditor from '../components/ActivityPlanEditor';
 import ChipSelect from '../components/ChipSelect';
 import DateTimeField from '../components/DateTimeField';
 import FeatureToggle from '../components/FeatureToggle';
 import LocationPicker from '../components/LocationPicker';
 import SelectSheet from '../components/SelectSheet';
+import Stepper from '../components/Stepper';
 import VenueMap from '../components/VenueMap';
 import { Brand, Radius } from '../constants/brand';
-import { CATEGORIES, MAX_ACTIVITIES, MAX_ACTIVITY_LENGTH, SUBCATEGORIES, cleanActivities } from '../constants/eventMeta';
+import { CATEGORIES, MAX_ACTIVITIES, MAX_ACTIVITY_LENGTH, activityOptions, cleanActivities } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
 import { canApproveEvent, canCreateEvents, normalizeRole } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
+import { isMultiDay, planErrors, planToForm, planToSave, syncPlan } from '../lib/activityPlan';
 import { uploadLocalImage } from '../lib/profilePhoto';
 import { appAlert } from '../lib/dialog';
 import { MAX_TEAM } from '../lib/teams';
@@ -64,50 +67,6 @@ function Field({ label, error, hint, max, value, style, inputStyle, onFocus, onB
         {...props}
       />
       {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
-    </View>
-  );
-}
-
-// − value + control for team size; the number can also be typed.
-function Stepper({ label, value, min, max, onChange }) {
-  // While typing, keep the text locally; apply it when the field is left / submitted
-  // (so typing "11" doesn't pass through 1 first).
-  const [draft, setDraft] = useState(null);
-  const commit = () => {
-    const n = parseInt(String(draft ?? ''), 10);
-    if (Number.isInteger(n)) onChange(Math.min(max, Math.max(min, n)));
-    setDraft(null);
-  };
-  const btn = (delta, icon) => {
-    const next = value + delta;
-    const off = next < min || next > max;
-    return (
-      <TouchableOpacity style={[styles.stepBtn, off && { opacity: 0.35 }]} disabled={off} onPress={() => onChange(next)} hitSlop={6} accessibilityLabel={`${label} ${delta > 0 ? 'more' : 'fewer'}`}>
-        <Ionicons name={icon} size={18} color={Brand.primary} />
-      </TouchableOpacity>
-    );
-  };
-  return (
-    <View style={styles.stepper}>
-      <Text style={styles.stepLabel}>{label}</Text>
-      <View style={styles.stepRow}>
-        {btn(-1, 'remove')}
-        <TextInput
-          style={styles.stepValue}
-          value={draft ?? String(value)}
-          keyboardType="number-pad"
-          returnKeyType="done"
-          maxLength={2}
-          selectTextOnFocus
-          selectionColor={Brand.primary}
-          accessibilityLabel={`${label} team size`}
-          onFocus={() => setDraft(String(value))}
-          onChangeText={(t) => setDraft(t.replace(/[^0-9]/g, ''))}
-          onBlur={commit}
-          onSubmitEditing={commit}
-        />
-        {btn(1, 'add')}
-      </View>
     </View>
   );
 }
@@ -195,6 +154,9 @@ const OrganizeEventScreen = () => {
   // Subcategories ("activities") the event offers; participants pick from them when registering.
   const [activities, setActivities] = useState([]);
   const [activityMode, setActivityMode] = useState('single'); // 'single' | 'multiple' per participant
+  // 2 or more activities: each has its own time, solo / team setting, venue and limit.
+  const [plan, setPlan] = useState([]);
+  const [ticketScan, setTicketScan] = useState('once'); // 'once' | 'daily' (events over several days)
   const [motivation, setMotivation] = useState('');
   const [resources, setResources] = useState('');
   const [errors, setErrors] = useState({});
@@ -229,6 +191,8 @@ const OrganizeEventScreen = () => {
           if (r.category) setCategory(r.category);
           setActivities(cleanActivities(r.activities));
           setActivityMode(r.multipleActivities === true ? 'multiple' : 'single');
+          setPlan(syncPlan(planToForm(r), cleanActivities(r.activities)));
+          setTicketScan(r.ticketScan === 'daily' ? 'daily' : 'once');
           if (toDate(r.startDate)) setStartDate(toDate(r.startDate));
           if (toDate(r.endDate)) setEndDate(toDate(r.endDate));
         }
@@ -240,6 +204,12 @@ const OrganizeEventScreen = () => {
       }
     })();
   }, [requestId, isStaff]);
+
+  const planned = activities.length > 1;
+  // Someone requesting an event only picks its activities. Their time, solo / team setting and the
+  // rest are set by the Head or admin who creates the event from the request.
+  const setsPlan = planned && !isRequestMode;
+  const multiDay = isMultiDay(startDate, endDate);
 
   const clear = (key) => errors[key] && setErrors((e) => ({ ...e, [key]: undefined }));
 
@@ -259,7 +229,7 @@ const OrganizeEventScreen = () => {
     if (description.trim().length < 10) next.description = 'Describe the event (at least 10 characters)';
     if (!location.trim()) next.location = 'Where will it happen?';
     if (activities.length > MAX_ACTIVITIES) next.activities = `Up to ${MAX_ACTIVITIES} activities`;
-    if (type === 'Team' && !(minTeam >= 1 && maxTeam <= MAX_TEAM && minTeam <= maxTeam)) next.teamSize = `Team size must be between 1 and ${MAX_TEAM}, minimum ≤ maximum`;
+    if (!planned && type === 'Team' && !(minTeam >= 1 && maxTeam <= MAX_TEAM && minTeam <= maxTeam)) next.teamSize = `Team size must be between 1 and ${MAX_TEAM}, minimum ≤ maximum`;
     if (pricing === 'Paid') {
       const n = Number(fee);
       if (!fee.trim() || isNaN(n) || n <= 0) next.fee = 'Enter a fee greater than 0';
@@ -270,6 +240,10 @@ const OrganizeEventScreen = () => {
     }
     if (startDate.getTime() < new Date().getTime()) next.startDate = 'Start time must be in the future';
     if (endDate.getTime() <= startDate.getTime()) next.endDate = 'End time must be after the start time';
+    if (setsPlan) {
+      const bad = planErrors(plan, startDate, endDate);
+      if (bad) next.plan = bad;
+    }
     if (!isRequestMode && autoApprove && myOrgId && !audience) next.audience = 'Choose who can see this event';
     if (isRequestMode && motivation.trim().length < 20) next.motivation = 'Tell the reviewers why this event matters (at least 20 characters)';
     return next;
@@ -286,8 +260,9 @@ const OrganizeEventScreen = () => {
   // submitting still checks everything (and jumps back to the first step with a problem).
   const steps = [
     { key: 'basic', title: 'Basic info', icon: 'document-text-outline', fields: ['title', 'activities', 'description', 'location'] },
-    { key: 'people', title: 'Participation', icon: 'people-outline', fields: ['teamSize', 'fee', 'maxParticipants'] },
+    { key: 'people', title: 'People', icon: 'people-outline', fields: ['teamSize', 'fee', 'maxParticipants'] },
     { key: 'schedule', title: 'Schedule', icon: 'calendar-outline', fields: ['startDate', 'endDate'] },
+    ...(setsPlan ? [{ key: 'plan', title: 'Activities', icon: 'layers-outline', fields: ['plan'] }] : []),
     ...(isRequestMode
       ? [{ key: 'pitch', title: 'Your pitch', icon: 'bulb-outline', fields: ['motivation'] }]
       : autoApprove ? [{ key: 'audience', title: 'Audience', icon: 'megaphone-outline', fields: ['audience'] }] : []),
@@ -316,13 +291,16 @@ const OrganizeEventScreen = () => {
     description: description.trim(),
     location: location.trim(),
     geo: geo ? { lat: geo.lat, lng: geo.lng, address: String(geo.address || '').slice(0, 300) } : null,
-    type,
-    minTeamSize: type === 'Team' ? minTeam : null,
-    maxTeamSize: type === 'Team' ? maxTeam : null,
+    // Planned activities each have their own solo / team setting; 'Team' only if all need a team.
+    type: isRequestMode && planned ? 'Individual' : planned ? (plan.every((a) => a.mode === 'team') ? 'Team' : 'Individual') : type,
+    minTeamSize: !planned && type === 'Team' ? minTeam : null,
+    maxTeamSize: !planned && type === 'Team' ? maxTeam : null,
     category,
     // [] = no activities (registration works as before).
     activities: cleanActivities(activities),
     multipleActivities: activityMode === 'multiple' && cleanActivities(activities).length > 1,
+    ...(setsPlan ? { activityPlan: planToSave(plan) } : {}),
+    ticketScan: multiDay ? ticketScan : 'once',
     fee: pricing === 'Paid' ? Number(fee) : 0,
     maxParticipants: maxParticipants.trim() ? Number(maxParticipants) : null,
     startDate,
@@ -487,6 +465,7 @@ const OrganizeEventScreen = () => {
     !!location.trim(),
     pricing === 'Free' || Number(fee) > 0,
     endDate > startDate,
+    ...(setsPlan ? [!planErrors(plan, startDate, endDate)] : []),
     ...(isRequestMode ? [motivation.trim().length >= 20] : []),
   ];
   const progress = checks.filter(Boolean).length / checks.length;
@@ -643,16 +622,12 @@ const OrganizeEventScreen = () => {
               value={category}
               searchPlaceholder="Search categories"
               onChange={(c) => {
-                if (c === category) return;
+                // Activities are not tied to the category, so the chosen ones stay.
                 setCategory(c);
-                // Activities belong to a category: start again for the new one.
-                setActivities([]);
-                setActivityMode('single');
-                clear('activities');
               }}
             />
             <SelectSheet
-              label="Activities (subcategories)"
+              label="Activities"
               placeholder="Optional · choose or add activities"
               icon="layers-outline"
               sheetTitle="Activities"
@@ -660,20 +635,21 @@ const OrganizeEventScreen = () => {
               allowCustom
               maxSelected={MAX_ACTIVITIES}
               maxLength={MAX_ACTIVITY_LENGTH}
-              options={SUBCATEGORIES[category] || []}
+              options={activityOptions(category)}
               value={activities}
               searchPlaceholder="Search activities"
               emptyText="No suggestions. Type a name to add your own."
               error={errors.activities}
-              hint={activities.length ? 'Participants choose from these when they register.' : 'Leave empty if the event has a single activity.'}
+              hint={activities.length ? (planned ? (isRequestMode ? 'Just choose them. Your Head sets the time and solo / team of each one.' : 'You set the time and solo / team of each one in a later step.') : 'The event has this one activity.') : 'Leave empty if the event has a single activity.'}
               onChange={(list) => {
                 const next = cleanActivities(list);
                 setActivities(next);
+                setPlan((p) => syncPlan(p, next));
                 if (next.length < 2) setActivityMode('single');
                 clear('activities');
               }}
             />
-            {activities.length > 1 && (
+            {setsPlan && (
               <View style={styles.activityModeBox}>
                 <Text style={styles.label}>Each participant can choose</Text>
                 <ChipSelect
@@ -687,7 +663,7 @@ const OrganizeEventScreen = () => {
                 />
                 <Text style={styles.hint}>
                   {activityMode === 'multiple'
-                    ? `Participants can register for any number of the ${activities.length} activities.`
+                    ? 'Participants can join several activities, as long as their times do not overlap.'
                     : `Participants pick one of the ${activities.length} activities.`}
                 </Text>
               </View>
@@ -733,8 +709,11 @@ const OrganizeEventScreen = () => {
 
           {cur === 'people' && (
           <>
-          <SectionHead n="2" title="Participation" sub="Who takes part, entry fee and limit" />
+          <SectionHead n="2" title="Participation" sub={planned ? 'Entry fee and number of people' : 'Who takes part, entry fee and limit'} />
           <View style={styles.card}>
+            {/* Several activities: each has its own solo / team setting. */}
+            {planned ? null : (
+            <>
             <Text style={styles.label}>Event type</Text>
             <ChipSelect
               options={[{ value: 'Individual', label: 'Individual', icon: 'person-outline' }, { value: 'Team', label: 'Team', icon: 'people-outline' }]}
@@ -769,6 +748,8 @@ const OrganizeEventScreen = () => {
                 )}
               </View>
             )}
+            </>
+            )}
             <Text style={styles.label}>Entry fee</Text>
             <ChipSelect
               options={[{ value: 'Free', label: 'Free', icon: 'leaf-outline' }, { value: 'Paid', label: 'Paid', icon: 'wallet-outline' }]}
@@ -780,7 +761,7 @@ const OrganizeEventScreen = () => {
               <Field label="Fee amount (₹)" placeholder="e.g. 200" keyboardType="number-pad" value={fee} error={errors.fee}
                 onChangeText={(t) => { setFee(t.replace(/[^0-9]/g, '')); clear('fee'); }} />
             )}
-            <Field label={isRequestMode ? 'Expected participants' : 'Max participants'} placeholder="Leave empty for no limit" keyboardType="number-pad" value={maxParticipants}
+            <Field label={isRequestMode ? 'Expected participants' : planned ? 'Max participants (whole event)' : 'Max participants'} placeholder="Leave empty for no limit" keyboardType="number-pad" value={maxParticipants}
               error={errors.maxParticipants} style={{ marginBottom: 0 }}
               onChangeText={(t) => { setMaxParticipants(t.replace(/[^0-9]/g, '')); clear('maxParticipants'); }} />
           </View>
@@ -820,14 +801,48 @@ const OrganizeEventScreen = () => {
                 Duration: {Math.max(0, Math.round((endDate - startDate) / 36e5 * 10) / 10)} hours
               </Text>
             </View>
+            {multiDay && (
+              <View style={[styles.activityModeBox, { marginTop: 16, marginBottom: 0 }]}>
+                <Text style={styles.label}>Entry ticket can be scanned</Text>
+                <ChipSelect
+                  size="sm"
+                  options={[
+                    { value: 'once', label: 'One time', icon: 'ticket-outline' },
+                    { value: 'daily', label: 'Once every day', icon: 'calendar-outline' },
+                  ]}
+                  value={ticketScan}
+                  onChange={setTicketScan}
+                />
+                <Text style={styles.hint}>
+                  {ticketScan === 'daily'
+                    ? 'The same ticket works again on each day of the event, once per day.'
+                    : 'The ticket is checked once, on the first visit. Good for one entry for the whole event.'}
+                </Text>
+              </View>
+            )}
           </View>
 
           </>
           )}
 
+          {cur === 'plan' && (
+            <>
+              <SectionHead n={step + 1} title="Activities" sub="Time and solo or team, for each activity" />
+              <ActivityPlanEditor
+                plan={plan}
+                onChange={(next) => { setPlan(next); clear('plan'); }}
+                errors={errors.plan}
+                eventStart={startDate}
+                eventEnd={endDate}
+                venue={location}
+                severalAllowed={activityMode === 'multiple'}
+              />
+            </>
+          )}
+
           {cur === 'audience' && (
             <>
-              <SectionHead n="4" title="Audience & promotion" sub="Who can see it and whether to feature it" />
+              <SectionHead n={step + 1} title="Audience & promotion" sub="Who can see it and whether to feature it" />
               <View style={styles.card}>
                 {myOrgId ? (
                   <>
@@ -866,7 +881,7 @@ const OrganizeEventScreen = () => {
 
           {cur === 'pitch' && (
             <>
-              <SectionHead n="4" title="Your pitch" sub="Convince your Head why it should happen" />
+              <SectionHead n={step + 1} title="Your pitch" sub="Convince your Head why it should happen" />
               <View style={styles.card}>
                 <Field label="Why should this event happen?" placeholder="Who is it for, what will people gain, have you run something similar before…" value={motivation} max={600}
                   multiline inputStyle={styles.multilineSm} error={errors.motivation}
@@ -1055,11 +1070,6 @@ const styles = StyleSheet.create({
   geoBtnText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
   teamSizeBox: { marginBottom: 16, marginTop: -4 },
   stepperRow: { flexDirection: 'row', gap: 10 },
-  stepper: { flex: 1, backgroundColor: '#F8F6FE', borderRadius: 16, padding: 10, borderWidth: 1.5, borderColor: '#E6E1F7' },
-  stepLabel: { fontSize: 11.5, fontWeight: '700', color: Brand.textSubtle, letterSpacing: 0.4, textTransform: 'uppercase', textAlign: 'center' },
-  stepRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
-  stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#D6CCFA' },
-  stepValue: { fontSize: 22, fontWeight: '800', color: Brand.text, minWidth: 44, textAlign: 'center', paddingVertical: 2 },
   presetRow: { gap: 8, paddingBottom: 10 },
   preset: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.pill, backgroundColor: '#F3F0FD', borderWidth: 1, borderColor: '#E6E1F7' },
   presetOn: { backgroundColor: Brand.primary, borderColor: Brand.primary },

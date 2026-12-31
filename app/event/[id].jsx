@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, HeaderOptions, Radius, Shadow } from '../../constants/brand';
 import { POSITION_META, certificateId, coordinatorCertificateId, formatDateTime, toDate, winnersAt } from '../../constants/rewards';
@@ -13,7 +13,7 @@ import EventHero from '../../components/EventHero';
 import { useAuth } from '../../context/Authcontext';
 import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
-import { hasEventEnded } from '../../lib/results';
+import { hasEventEnded, hasResultsToPublish } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
 import { crewAmong, isEventCrew } from '../../lib/eventCrew';
@@ -22,6 +22,10 @@ import { hasLimit, isFull, saveRegistration, spotsLeft, spotsProblem } from '../
 import { isLegacyTeam, teamFit, teamSizeLabel, teamSizeOf, useMyTeams } from '../../lib/teams';
 import { hasGeo, openDirections, openInMaps } from '../../lib/places';
 import VenueMap from '../../components/VenueMap';
+import ActivityPicker, { ActivityList } from '../../components/ActivityPicker';
+import { DetailInputs, DetailLines } from '../../components/ActivityDetails';
+import { detailFields, detailsOf, missingDetails, packDetails } from '../../lib/activityDetails';
+import useActivityPicker from '../../hooks/useActivityPicker';
 
 // One labelled row (icon + label + value) in the Event Details card.
 const DetailRow = ({ icon, label, value, color = Brand.primary, bg = Brand.primarySoft, last = false }) => (
@@ -64,6 +68,10 @@ const EventDetailScreen = () => {
   const [activityError, setActivityError] = useState('');
   const chosenRef = useRef([]); // confirmed choice, used by handleRegistration
   const [myActivities, setMyActivities] = useState([]);
+  // What they will perform (song, dance type…): { [activity]: { [question]: text } }
+  const [answers, setAnswers] = useState({});
+  const [missing, setMissing] = useState({});
+  const [myDetails, setMyDetails] = useState({}); // as saved with my registration
 
   useFocusEffect(useCallback(() => {
     if (reopenTeamPicker.current) {
@@ -106,23 +114,32 @@ const EventDetailScreen = () => {
     if (!myRegId) return undefined;
     let alive = true;
     getDoc(doc(db, 'registrations', String(myRegId)))
-      .then((r) => { if (alive) setMyActivities(r.exists() ? chosenActivities(r.data()) : []); })
+      .then((r) => { if (alive) { setMyActivities(r.exists() ? chosenActivities(r.data()) : []); setMyDetails(r.data()?.details || {}); } })
       .catch(() => { if (alive) setMyActivities([]); });
     return () => { alive = false; };
   }, [myRegId]);
 
-  // My certificate (every team member and co-ordinator gets their own).
+  // My certificate (every team member and co-ordinator gets their own). An event with an activity
+  // plan can give several, one per activity.
+  const publishedCount = Object.keys(event?.activityResults || {}).length;
+  const hasPlan = !!event?.activityPlan?.length;
   useEffect(() => {
     if (!id || !uid) return;
+    if (hasPlan) {
+      getDocs(query(collection(db, 'certificates'), where('userId', '==', uid), where('eventId', '==', String(id))))
+        .then((s) => setHasCertificate(!s.empty))
+        .catch(() => setHasCertificate(false));
+      return;
+    }
     Promise.all([certificateId(String(id), uid), coordinatorCertificateId(String(id), uid)]
       .map((c) => getDoc(doc(db, 'certificates', c))))
       .then((found) => setHasCertificate(found.some((c) => c.exists())))
       .catch(() => setHasCertificate(false));
-  }, [id, uid, event?.resultsPublished]);
+  }, [id, uid, event?.resultsPublished, hasPlan, publishedCount]);
 
   const ended = hasEventEnded(event, now);
   const started = toDate(event?.startDate) ? toDate(event.startDate).getTime() <= now : false;
-  const canPublish = !!event && !!user && event.status === 'approved' && ended && !event.resultsPublished
+  const canPublish = !!event && !!user && event.status === 'approved' && hasResultsToPublish(event, now)
     && (canApproveEvent(user, event) || (canCreateEvents(user.role) && event.organizerId === user.uid));
 
   // Registration closes the moment the event starts (live events can't be joined).
@@ -130,6 +147,9 @@ const EventDetailScreen = () => {
   const full = isFull(event);
   // Teachers / co-ordinators run the event, so they can't take part in it (see lib/eventCrew.js).
   const onCrew = isEventCrew(user, event);
+  // Event with an activity plan: activities are joined one by one, each alone or with a team.
+  const picker = useActivityPicker({ event, user, teams: userTeams, closed: registrationClosed || onCrew });
+  const ticketId = picker.planned ? `${event.id}_${uid}` : myRegId;
 
   // --- REGISTRATION HANDLERS ---
   const offered = eventActivities(event);
@@ -143,27 +163,42 @@ const EventDetailScreen = () => {
 
   const handleRegisterPress = () => {
     if (registrationClosed || full || onCrew) return;
-    if (offered.length > 1) {
+    if (picker.planned) { picker.start(); return; }
+    if (offered.length > 1 || detailFields(offered[0]).length) {
       // Keep an earlier choice (e.g. they cancelled the team picker), dropping anything no longer offered.
-      setActivityPick(chosenRef.current.filter((a) => offered.includes(a)));
+      setActivityPick(offered.length > 1 ? chosenRef.current.filter((a) => offered.includes(a)) : offered);
+      setMissing({});
       setActivityError('');
       setActivityOpen(true);
       return;
     }
-    chosenRef.current = offered; // one activity (or none): nothing to choose
+    chosenRef.current = offered; // one activity (or none): nothing to choose or fill in
     continueRegister();
   };
 
   const toggleActivity = (a) => {
+    if (offered.length === 1) return; // always chosen, only its questions are asked
     setActivityError('');
     if (!multiActivity) { setActivityPick([a]); return; }
     setActivityPick((cur) => (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]));
+  };
+
+  const answer = (name, label, text) => {
+    setActivityError('');
+    setMissing((cur) => ({ ...cur, [name]: { ...cur[name], [label]: false } }));
+    setAnswers((cur) => ({ ...cur, [name]: { ...cur[name], [label]: text } }));
   };
 
   const confirmActivities = () => {
     const picked = offered.filter((a) => activityPick.includes(a)); // event's order, only offered ones
     if (!picked.length) {
       setActivityError(multiActivity ? 'Choose at least one activity' : 'Choose an activity');
+      return;
+    }
+    const empty = Object.fromEntries(picked.map((a) => [a, missingDetails(a, answers[a])]).filter(([, m]) => Object.keys(m).length));
+    setMissing(empty);
+    if (Object.keys(empty).length) {
+      setActivityError(`Fill in the details for ${Object.keys(empty).join(', ')}`);
       return;
     }
     chosenRef.current = multiActivity ? picked : picked.slice(0, 1);
@@ -297,6 +332,7 @@ const EventDetailScreen = () => {
       memberIds,
       ...(team ? { teamId: team.id, teamName: team.teamName, teamMembers } : {}),
       ...(myActivityList.length ? { activities: myActivityList } : {}),
+      ...packDetails(myActivityList, answers),
     };
     try {
       await saveRegistration({ event, registrationId, registration });
@@ -320,6 +356,7 @@ const EventDetailScreen = () => {
     }
     setIsRegistering(false);
     setMyActivities(myActivityList);
+    setMyDetails(registration.details || {});
     const forWhat = offered.length > 1 && myActivityList.length ? `\n\nActivit${myActivityList.length !== 1 ? 'ies' : 'y'}: ${myActivityList.join(', ')}` : '';
     appAlert(
       'Registered 🎉',
@@ -337,11 +374,12 @@ const EventDetailScreen = () => {
     return (
       <EventDetailsWeb
         user={user} event={event} loading={loading} ended={ended} started={started} left={spotsLeft(event)}
-        isRegistered={isRegistered} isRegistering={isRegistering} myRegId={myRegId} myActivities={myActivities}
+        isRegistered={isRegistered} isRegistering={isRegistering} myRegId={ticketId} myActivities={myActivities}
         blocked={registrationClosed || full || onCrew}
         registerLabel={onCrew ? 'You are on the event team' : ended ? 'Registration closed' : started ? 'Registration closed, event is live' : full ? 'Event full' : 'Register for event'}
-        onRegister={handleRegisterPress} canPublish={canPublish} hasCertificate={hasCertificate}
+        onRegister={handleRegisterPress} picker={picker} canPublish={canPublish} hasCertificate={hasCertificate}
         offered={offered} multiActivity={multiActivity} activityOpen={activityOpen} activityPick={activityPick} activityError={activityError}
+        answers={answers} missing={missing} answer={answer} myDetails={myDetails}
         toggleActivity={toggleActivity} confirmActivities={confirmActivities} closeActivities={() => setActivityOpen(false)}
         teamOpen={isTeamModalVisible} closeTeams={() => setIsTeamModalVisible(false)} userTeams={userTeams} memberOnlyTeams={memberOnlyTeams}
         registerTeam={(t) => handleRegistration(t)}
@@ -381,7 +419,7 @@ const EventDetailScreen = () => {
 
         <EventHero event={event} size={size} ended={ended} started={started} />
 
-        {event.resultsPublished && (
+        {event.resultsPublished && !picker.planned && (
           <View style={styles.sectionCard}>
             <Text style={styles.detailsTitle}>🏆 Results</Text>
             {[1, 2, 3].filter((p) => winnersAt(results, p).length).length === 0 ? (
@@ -424,7 +462,20 @@ const EventDetailScreen = () => {
           <Text style={styles.description}>{event.description}</Text>
         </View>
 
-        {offered.length > 0 && (
+        {picker.planned && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.detailsTitle}>Activities</Text>
+            <ActivityList event={event} rows={picker.rows} uid={uid} />
+            {hasCertificate && (
+              <TouchableOpacity style={styles.certLink} onPress={() => router.push('/myCertificates')}>
+                <Ionicons name="ribbon" size={16} color={Brand.primary} />
+                <Text style={styles.certLinkText}>View my certificates</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {!picker.planned && offered.length > 0 && (
           <View style={styles.sectionCard}>
             <Text style={styles.detailsTitle}>Activities</Text>
             <Text style={styles.activityNote}>
@@ -445,6 +496,7 @@ const EventDetailScreen = () => {
                 );
               })}
             </View>
+            {isRegistered ? myActivities.map((a) => <DetailLines key={a} items={detailsOf({ details: myDetails }, a).map((d) => ({ ...d, label: d.key }))} />) : null}
           </View>
         )}
 
@@ -476,7 +528,7 @@ const EventDetailScreen = () => {
           <Text style={styles.detailsTitle}>Event Details</Text>
           <DetailRow icon="cash-outline" label="Fee" value={event.fee > 0 ? `₹${event.fee}` : 'Free'} color={Brand.success} bg={Brand.successSoft} />
           <DetailRow icon="location-outline" label="Location" value={event.location || '—'} color={Brand.accentText} bg={Brand.accentSoft} />
-          <DetailRow icon="people-outline" label="Type" value={event.type === 'Team' ? `Team · ${teamSizeLabel(event)}` : event.type} color={Brand.violet} bg={Brand.violetSoft} />
+          <DetailRow icon="people-outline" label="Type" value={picker.planned ? `${picker.rows.length} activities` : event.type === 'Team' ? `Team · ${teamSizeLabel(event)}` : event.type} color={Brand.violet} bg={Brand.violetSoft} />
           {hasLimit(event) ? <DetailRow icon="body-outline" label="Max participants" value={left === null ? String(event.maxParticipants) : `${event.maxParticipants} · ${left === 0 ? 'Full' : `${left} spot${left !== 1 ? 's' : ''} left`}`} color={Brand.info} bg={Brand.infoSoft} /> : null}
           <DetailRow icon="play-circle-outline" label="Starts" value={formatDateTime(event.startDate)} />
           <DetailRow icon="stop-circle-outline" label="Ends" value={formatDateTime(event.endDate)} color={Brand.info} bg={Brand.infoSoft} />
@@ -497,11 +549,17 @@ const EventDetailScreen = () => {
         {event.status === 'approved' && isRegistered && (
           <TouchableOpacity
             style={styles.ticketButton}
-            onPress={() => router.push(`/tickets/${myRegId}`)}
+            onPress={() => router.push(`/tickets/${ticketId}`)}
             activeOpacity={0.85}
           >
             <Ionicons name="qr-code-outline" size={20} color={Brand.onPrimary} />
-            <Text style={styles.registerButtonText}>{event.type === 'Team' ? 'View Team Tickets' : 'View My Ticket'}</Text>
+            <Text style={styles.registerButtonText}>{event.type === 'Team' && !picker.planned ? 'View Team Tickets' : 'View My Ticket'}</Text>
+          </TouchableOpacity>
+        )}
+        {event.status === 'approved' && isRegistered && picker.planned && picker.canAdd && (
+          <TouchableOpacity style={styles.addButton} onPress={picker.start} activeOpacity={0.85}>
+            <Ionicons name="add" size={19} color={Brand.primary} />
+            <Text style={styles.addText}>Join more activities</Text>
           </TouchableOpacity>
         )}
         {event.status === 'approved' && !isRegistered && (
@@ -523,24 +581,28 @@ const EventDetailScreen = () => {
         )}
       </View>
 
+      {picker.planned ? <ActivityPicker picker={picker} /> : null}
+
       {/* --- ACTIVITY SELECTION SHEET --- */}
       <Modal animationType="slide" transparent visible={activityOpen} onRequestClose={() => setActivityOpen(false)}>
-        <View style={styles.modalContainer}>
+        <KeyboardAvoidingView style={styles.modalContainer} behavior="padding">
           <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setActivityOpen(false)} accessibilityLabel="Close" />
-          <View style={[styles.modalContent, { paddingBottom: 24 + insets.bottom }]}>
+          <View style={[styles.modalContent, { paddingBottom: 24 + insets.bottom, maxHeight: '92%' }]}>
             <View style={styles.modalHandle} />
-            <Text style={styles.modalTitle}>Choose {multiActivity ? 'activities' : 'an activity'}</Text>
+            <Text style={styles.modalTitle}>{offered.length === 1 ? 'Tell us what you will perform' : `Choose ${multiActivity ? 'activities' : 'an activity'}`}</Text>
             <Text style={styles.modalSubtitle}>
-              {multiActivity ? 'Select every activity you want to take part in.' : 'Select the activity you want to take part in.'}
+              {offered.length === 1 ? 'The organiser needs this to plan the programme.' : multiActivity ? 'Select every activity you want to take part in.' : 'Select the activity you want to take part in.'}
               {event.type === 'Team' ? ' It applies to your whole team.' : ''}
             </Text>
             <FlatList
               data={offered}
               keyExtractor={(a) => a}
-              style={{ maxHeight: 340 }}
+              style={{ maxHeight: 420, flexShrink: 1 }}
+              keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => {
                 const on = activityPick.includes(item);
                 return (
+                  <View>
                   <TouchableOpacity
                     style={[styles.activityRow, on && styles.activityRowOn]}
                     onPress={() => toggleActivity(item)}
@@ -556,6 +618,8 @@ const EventDetailScreen = () => {
                       color={on ? Brand.primary : Brand.placeholder}
                     />
                   </TouchableOpacity>
+                  {on ? <View style={styles.activityAsk}><DetailInputs activity={item} values={answers[item]} missing={missing[item]} onChange={answer} team={event.type === 'Team'} /></View> : null}
+                  </View>
                 );
               }}
             />
@@ -570,7 +634,7 @@ const EventDetailScreen = () => {
               <Text style={[styles.modalButtonText, styles.cancelButtonText]}>Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* --- TEAM SELECTION MODAL --- */}
@@ -675,6 +739,8 @@ const styles = StyleSheet.create({
   // In normal flow (not absolute) so the screen's bottom safe area keeps it above the phone's
   // navigation buttons.
   ticketButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.success, paddingVertical: 15, borderRadius: Radius.md },
+  addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: Brand.primarySoft, paddingVertical: 13, borderRadius: Radius.md },
+  addText: { color: Brand.primary, fontWeight: '700', fontSize: 15.5 },
   footer: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: Brand.surface, borderTopWidth: 1, borderColor: Brand.border, gap: 10 },
   publishButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 14, borderRadius: Radius.md },
   publishText: { color: '#fff', fontWeight: '700', fontSize: 15.5, marginLeft: 8 },
@@ -719,6 +785,7 @@ const styles = StyleSheet.create({
   activityChipText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
   activityRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Brand.border, marginBottom: 8 },
   activityRowOn: { borderColor: Brand.primary, backgroundColor: Brand.primarySoft },
+  activityAsk: { marginTop: -4, marginBottom: 14, paddingHorizontal: 4 },
   activityError: { color: Brand.error, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: 4 },
 });
 

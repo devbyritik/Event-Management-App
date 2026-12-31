@@ -2,7 +2,7 @@
 //  • multiple = false → pick one (closes on tap)
 //  • multiple = true  → tick several, then "Done"
 //  • allowCustom      → the search text can be added as a new option (multiple only)
-// options: array of strings or { value, label, icon }. value: string (single) or string[] (multiple).
+// options: array of strings or { value, label, icon, group } (a heading is shown where `group` changes). value: string (single) or string[] (multiple).
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -23,10 +23,10 @@ export default function SelectSheet({
   const selected = multiple ? (Array.isArray(value) ? value : []) : value;
   const all = options.map(norm);
   // Custom entries already chosen also appear in the list (so they can be unticked).
-  const extra = multiple ? selected.filter((v) => !all.some((o) => o.value.toLowerCase() === v.toLowerCase())).map((v) => ({ value: v, label: v, custom: true })) : [];
+  const extra = multiple ? selected.filter((v) => !all.some((o) => o.value.toLowerCase() === v.toLowerCase())).map((v) => ({ value: v, label: v, custom: true, group: all.some((o) => o.group) ? 'Added by you' : undefined })) : [];
   const list = [...all, ...extra];
   const q = search.trim().replace(/\s+/g, ' ');
-  const shown = q ? list.filter((o) => o.label.toLowerCase().includes(q.toLowerCase())) : list;
+  const shown = q ? list.filter((o) => `${o.label} ${o.group || ''}`.toLowerCase().includes(q.toLowerCase())) : list;
   const exists = list.some((o) => o.value.toLowerCase() === q.toLowerCase());
   const full = multiple && maxSelected != null && selected.length >= maxSelected;
   const canAdd = multiple && allowCustom && q.length > 0 && !exists && !full;
@@ -108,10 +108,13 @@ export default function SelectSheet({
               style={{ maxHeight: 360 }}
               keyboardShouldPersistTaps="handled"
               ListEmptyComponent={!canAdd ? <Text style={styles.empty}>{emptyText}</Text> : null}
-              renderItem={({ item }) => {
+              renderItem={({ item, index }) => {
                 const on = isOn(item.value);
                 const blocked = multiple && !on && full;
+                const heading = item.group && item.group !== shown[index - 1]?.group ? item.group : null;
                 return (
+                  <>
+                  {heading ? <Text style={styles.group}>{heading}</Text> : null}
                   <TouchableOpacity
                     style={[styles.row, on && styles.rowOn, blocked && { opacity: 0.45 }]}
                     onPress={() => toggle(item.value)}
@@ -125,6 +128,7 @@ export default function SelectSheet({
                       ? <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21} color={on ? Brand.primary : Brand.placeholder} />
                       : on ? <Ionicons name="checkmark-circle" size={20} color={Brand.primary} /> : null}
                   </TouchableOpacity>
+                  </>
                 );
               }}
             />
@@ -165,6 +169,7 @@ const styles = StyleSheet.create({
   addText: { flex: 1, fontSize: 14.5, fontWeight: '700', color: Brand.primary },
   limitText: { fontSize: 12.5, color: Brand.warning, fontWeight: '600', marginBottom: 6, marginLeft: 2 },
   empty: { textAlign: 'center', color: MUTED, padding: 20 },
+  group: { fontSize: 12.5, fontWeight: '800', color: MUTED, marginTop: 12, marginBottom: 4, marginLeft: 10 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14, marginBottom: 2 },
   rowOn: { backgroundColor: '#F3F0FD' },
   rowIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: '#EFEBFF', alignItems: 'center', justifyContent: 'center', marginRight: 12 },

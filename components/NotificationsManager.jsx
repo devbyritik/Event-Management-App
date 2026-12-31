@@ -65,7 +65,7 @@ export default function NotificationsManager({ uid }) {
               ? `${pos.medal} You won ${pos.label}! +${c.points} points. Your certificate is ready.`
               : c.type === 'coordinator'
                 ? 'Your Event Co-ordinator certificate is ready.'
-                : `Your participation certificate is ready. +${c.points || 10} points added.`,
+                : `Your participation certificate is ready.${c.points === 0 ? '' : ` +${c.points || 10} points added.`}`,
             data: { kind: 'results', eventId: c.eventId, screen: 'certificates' },
           });
         });

@@ -20,6 +20,7 @@ import { useAuth } from '../context/Authcontext';
 import { db } from '../firebaseConfig';
 import { appAlert } from '../lib/dialog';
 import { hasGeo, openInMaps } from '../lib/places';
+import { eventPlan, modeLabel, timeLabel } from '../lib/activityPlan';
 import { teamSizeLabel } from '../lib/teams';
 import { allowsMultipleActivities, eventActivities } from '../constants/eventMeta';
 
@@ -168,7 +169,7 @@ export default function EventRequestsScreen() {
             <Text style={styles.description}>{item.description}</Text>
             <View style={styles.detailGrid}>
               <Text style={styles.detail}><Text style={styles.detailKey}>Venue: </Text>{item.location}</Text>
-              <Text style={styles.detail}><Text style={styles.detailKey}>Type: </Text>{item.type === 'Team' ? `Team · ${teamSizeLabel(item)}` : item.type}</Text>
+              <Text style={styles.detail}><Text style={styles.detailKey}>Type: </Text>{eventPlan(item).length ? 'Set for each activity' : eventActivities(item).length > 1 && item.type !== 'Team' ? 'Set when the event is created' : item.type === 'Team' ? `Team · ${teamSizeLabel(item)}` : item.type}</Text>
               {hasGeo(item) ? (
                 <Text style={[styles.detail, { color: Brand.primary }]} onPress={() => openInMaps(item.geo, item.location)}>
                   <Text style={styles.detailKey}>Pinned: </Text>{item.geo.address || 'Open map'} ↗
@@ -181,9 +182,12 @@ export default function EventRequestsScreen() {
               {eventActivities(item).length ? (
                 <Text style={styles.detail}>
                   <Text style={styles.detailKey}>Activities: </Text>{eventActivities(item).join(', ')}
-                  {eventActivities(item).length > 1 ? ` (${allowsMultipleActivities(item) ? 'participants can pick several' : 'participants pick one'})` : ''}
+                  {eventPlan(item).length ? ` (${allowsMultipleActivities(item) ? 'participants can pick several' : 'participants pick one'})` : ''}
                 </Text>
               ) : null}
+              {eventPlan(item).map((a) => (
+                <Text key={a.id} style={styles.detail}><Text style={styles.detailKey}>{a.name}: </Text>{[modeLabel(a), timeLabel(a), a.venue, a.limit ? `limit ${a.limit}` : ''].filter(Boolean).join(' · ')}</Text>
+              ))}
             </View>
             {item.motivation ? (
               <View style={{ marginTop: 10 }}>

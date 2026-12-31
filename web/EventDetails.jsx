@@ -5,6 +5,8 @@ import { hasLimit } from '../lib/capacity';
 import { hasGeo, openDirections, openInMaps } from '../lib/places';
 import { isLegacyTeam, teamFit, teamSizeLabel } from '../lib/teams';
 import { appAlert } from '../lib/dialog';
+import { detailsOf } from '../lib/activityDetails';
+import { ActivitiesCard, ActivityPopup, DetailInputs, DetailLines } from './Activities';
 import { Btn, Card, Chip, Empty, Icon, Loading, Note, Page, Popup, Poster, Row, Split, TextLink, plural } from './kit';
 
 const Kv = ({ icon, label, children }) => <div className="w-kv"><Icon n={icon} /><div className="w-grow"><div className="w-sub">{label}</div><strong>{children}</strong></div></div>;
@@ -20,7 +22,7 @@ const share = async (event) => {
 };
 
 export default function EventDetailsWeb(p) {
-  const { user, event, loading, ended, started, left, isRegistered, isRegistering, blocked, registerLabel, onRegister, canPublish, hasCertificate, myRegId, offered, multiActivity, myActivities } = p;
+  const { user, event, loading, ended, started, left, isRegistered, isRegistering, blocked, registerLabel, onRegister, canPublish, hasCertificate, myRegId, offered, multiActivity, myActivities, picker } = p;
   if (loading) return <Page tabTitle="Event"><Loading /></Page>;
   if (!event) return <Page tabTitle="Event"><Empty icon="calendar" title="Event not found" text="It may have been removed, or it is only open to members of its organisation."><Btn href="/events">Discover events</Btn></Empty></Page>;
   const results = event.results || {};
@@ -31,7 +33,7 @@ export default function EventDetailsWeb(p) {
   const main = (
     <>
       {event.status !== 'approved' ? <Note tone={event.status === 'rejected' ? 'bad' : 'warn'}>{event.status === 'rejected' ? 'This event was rejected by an admin.' : 'Awaiting approval from an Organisation Admin.'}</Note> : null}
-      {event.resultsPublished ? (
+      {event.resultsPublished && !picker.planned ? (
         <Card title="Results" action={hasCertificate ? <TextLink href="/myCertificates">View my certificate</TextLink> : null}>
           {!placed.length ? <p className="w-mut">Results are out. All participants received participation certificates.</p> : (
             <div className="w-list">
@@ -50,12 +52,13 @@ export default function EventDetailsWeb(p) {
         </Card>
       ) : null}
       <Card title="About this event"><p className="w-prose">{event.description}</p></Card>
-      {offered.length ? (
+      {picker.planned ? <ActivitiesCard event={event} rows={picker.rows} uid={user?.uid} hasCertificate={hasCertificate} /> : offered.length ? (
         <Card title="Activities">
           <p className="w-mut" style={{ marginBottom: 14 }}>
             {isRegistered && myActivities.length ? 'The ones you registered for are marked.' : offered.length === 1 ? 'This event has one activity.' : multiActivity ? 'Choose one or more when you register.' : 'Choose one when you register.'}
           </p>
           <Row gap={10}>{offered.map((a) => { const mine = isRegistered && myActivities.includes(a); return <Chip key={a} tone={mine ? 'ok' : isRegistered && myActivities.length ? 'grey' : ''} icon={mine ? 'check' : null}>{a}</Chip>; })}</Row>
+          {isRegistered ? myActivities.map((a) => <DetailLines key={a} items={detailsOf({ details: p.myDetails }, a).map((d) => ({ ...d, label: d.key }))} />) : null}
         </Card>
       ) : null}
       <Card title="Event details">
@@ -63,7 +66,7 @@ export default function EventDetailsWeb(p) {
           <Kv icon="clock" label="Starts">{formatDateTime(event.startDate)}</Kv>
           <Kv icon="clock" label="Ends">{formatDateTime(event.endDate)}</Kv>
           <Kv icon="pin" label="Location">{event.location || '—'}</Kv>
-          <Kv icon={team ? 'users' : 'user'} label="Type">{team ? `Team, ${teamSizeLabel(event).toLowerCase()}` : 'Individual'}</Kv>
+          <Kv icon={team || picker.planned ? 'users' : 'user'} label="Type">{picker.planned ? plural(picker.rows.length, 'activity', 'activities') : team ? `Team, ${teamSizeLabel(event).toLowerCase()}` : 'Individual'}</Kv>
           <Kv icon="building" label="Organisation">{event.orgName || 'Open event (no organisation)'}</Kv>
           <Kv icon={visibilityOf(event) === 'org' ? 'lock' : 'globe'} label="Open to">{visibilityLabel(event)}</Kv>
           <Kv icon="user" label="Organiser">{[event.organizerName || '—', event.department].filter(Boolean).join(', ')}</Kv>
@@ -91,7 +94,8 @@ export default function EventDetailsWeb(p) {
       ) : null}
       <div className="w-col" style={{ gap: 10, marginTop: 18 }}>
         {canPublish ? <Btn kind="c" big full icon="trophy" href={`/results/${event.id}`}>Publish results</Btn> : null}
-        {event.status === 'approved' && isRegistered ? <Btn big full icon="qr" href={`/tickets/${myRegId}`}>{team ? 'View team ticket' : 'View my ticket'}</Btn> : null}
+        {event.status === 'approved' && isRegistered ? <Btn big full icon="qr" href={`/tickets/${myRegId}`}>{team && !picker.planned ? 'View team ticket' : 'View my ticket'}</Btn> : null}
+        {event.status === 'approved' && isRegistered && picker.planned && picker.canAdd ? <Btn kind="s" full icon="plus" onClick={picker.start}>Join more activities</Btn> : null}
         {event.status === 'approved' && !isRegistered ? <Btn big full icon="ticket" onClick={onRegister} busy={isRegistering} disabled={blocked}>{registerLabel}</Btn> : null}
         <Btn kind="g" full icon="share" onClick={() => share(event)}>Share event</Btn>
       </div>
@@ -109,11 +113,15 @@ export default function EventDetailsWeb(p) {
       </div>
       <div className="w-eventsplit"><Split main={main} side={side} /></div>
 
+      <ActivityPopup picker={picker} />
       {p.activityOpen ? (
-        <Popup title={multiActivity ? 'Choose activities' : 'Choose an activity'} sub={`${multiActivity ? 'Select every activity you want to take part in.' : 'Select the activity you want to take part in.'}${team ? ' It applies to your whole team.' : ''}`} onClose={p.closeActivities}
+        <Popup title={offered.length === 1 ? 'Tell us what you will perform' : multiActivity ? 'Choose activities' : 'Choose an activity'} sub={`${offered.length === 1 ? 'The organiser needs this to plan the programme.' : multiActivity ? 'Select every activity you want to take part in.' : 'Select the activity you want to take part in.'}${team ? ' It applies to your whole team.' : ''}`} onClose={p.closeActivities}
           actions={<><Btn kind="g" onClick={p.closeActivities}>Cancel</Btn><Btn onClick={p.confirmActivities}>{team ? 'Continue to team' : 'Register'}</Btn></>}>
           {offered.map((a) => (
-            <label key={a} className="w-choice" aria-checked={p.activityPick.includes(a)}><input type={multiActivity ? 'checkbox' : 'radio'} name="activity" checked={p.activityPick.includes(a)} onChange={() => p.toggleActivity(a)} />{a}</label>
+            <div key={a}>
+              <label className="w-choice" aria-checked={p.activityPick.includes(a)}><input type={multiActivity ? 'checkbox' : 'radio'} name="activity" checked={p.activityPick.includes(a)} onChange={() => p.toggleActivity(a)} />{a}</label>
+              {p.activityPick.includes(a) ? <div className="w-askrow"><DetailInputs activity={a} values={p.answers[a]} missing={p.missing[a]} onChange={p.answer} team={team} /></div> : null}
+            </div>
           ))}
           {p.activityError ? <div className="w-err" role="alert">{p.activityError}</div> : null}
         </Popup>

@@ -1,7 +1,8 @@
 // Entry tickets for one registration (id = registration id "<eventId>_<uid>").
 // ONE QR per registration: your own for an individual event, a single TEAM QR that admits the
 // whole team for a team event. It can be shared (as an image) with team members.
-// Tickets made before this feature existed are created the first time this screen opens.
+// Event with an activity plan (id = "<eventId>_<uid>"): one ticket per person for everything they
+// joined, listed on it. Tickets made before this feature existed are created the first time this screen opens.
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -18,8 +19,10 @@ import { db } from '../../firebaseConfig';
 import useNow from '../../hooks/useNow';
 import { appAlert } from '../../lib/dialog';
 import { chosenActivities } from '../../constants/eventMeta';
+import { joinLabel, useMyRegistrations } from '../../lib/registrations';
+import { eventPlan, timeLabel } from '../../lib/activityPlan';
 import {
-  HOLDER_ROLE_LABEL, addTicketsToBatch, loadTeam, ticketPayload, useMyTickets,
+  HOLDER_ROLE_LABEL, addTicketsToBatch, isDaily, isUsed, loadTeam, personalTicket, ticketPayload, useMyTickets,
 } from '../../lib/tickets';
 
 export default function TicketsScreen() {
@@ -37,15 +40,28 @@ export default function TicketsScreen() {
   const [genFailed, setGenFailed] = useState(false);
   const tried = useRef(false);
   const qrRefs = useRef({});
-  const { tickets, secrets, loading } = useMyTickets(registrationId, uid);
+  const { tickets, secrets, loading, reload } = useMyTickets(registrationId, uid);
 
   useEffect(() => {
     if (!registrationId || !uid) return;
-    getDoc(doc(db, 'registrations', registrationId))
-      .then((s) => setRegistration(s.exists() ? { id: s.id, ...s.data() } : null))
-      .catch(() => setRegistration(null))
-      .finally(() => setRegLoaded(true));
+    (async () => {
+      const reg = await getDoc(doc(db, 'registrations', registrationId)).catch(() => null);
+      if (reg?.exists()) return { id: reg.id, ...reg.data() };
+      // Activities: no registration has this id, but my entry in the event does.
+      const entry = await getDoc(doc(db, 'eventEntries', registrationId)).catch(() => null);
+      if (!entry?.data()?.activities || entry.data().uid !== uid) return null;
+      const { eventId } = entry.data();
+      return { ...personalTicket({ id: eventId }, uid), eventId, userId: uid, planned: true };
+    })().then(setRegistration).finally(() => setRegLoaded(true));
   }, [registrationId, uid]);
+
+  const { items: myRegistrations } = useMyRegistrations(registration?.planned ? uid : null);
+  const joins = myRegistrations.find((r) => r.id === registrationId)?.joins || [];
+  const plan = eventPlan(event);
+  const activities = joins.map((r) => {
+    const a = plan.find((x) => x.id === r.activityId);
+    return { id: r.id, label: joinLabel(r), when: a ? timeLabel(a) : '', venue: a?.venue || '' };
+  });
 
   useEffect(() => {
     if (!registration?.eventId) return undefined;
@@ -72,13 +88,14 @@ export default function TicketsScreen() {
         const batch = writeBatch(db);
         await addTicketsToBatch(batch, { event, registration, user, legacyTeam });
         await batch.commit();
+        reload();
       } catch {
         setGenFailed(true);
       } finally {
         setGenerating(false);
       }
     })();
-  }, [loading, registration, event, user, tickets.length, registrationId, endMs, ended]);
+  }, [loading, registration, event, user, tickets.length, registrationId, endMs, ended, reload]);
 
   const retry = () => { tried.current = false; setGenFailed(false); setRegistration((r) => (r ? { ...r } : r)); };
 
@@ -111,7 +128,7 @@ export default function TicketsScreen() {
     const TicketWeb = require('../../web/Ticket').default;
     return (
       <TicketWeb
-        user={user} ready={regLoaded && !(registration && loading)} registration={registration} event={event} tickets={tickets} secrets={secrets}
+        user={user} ready={regLoaded && !(registration && loading)} registration={registration} activities={activities} event={event} tickets={tickets} secrets={secrets}
         ended={ended} generating={generating} genFailed={genFailed} retry={retry} qrRefs={qrRefs} onShare={shareQr}
       />
     );
@@ -137,13 +154,19 @@ export default function TicketsScreen() {
         <TouchableOpacity style={styles.eventCard} activeOpacity={0.8} onPress={() => router.push(`/event/${registration.eventId}`)}>
           <Text style={styles.eventTitle}>{registration.eventName || event?.title}</Text>
           {isTeam ? <Text style={styles.eventMeta}>Team: {registration.teamName}</Text> : null}
+          {activities.map((a) => (
+            <View key={a.id} style={styles.activity}>
+              <Text style={styles.activityName}>{a.label}</Text>
+              <Text style={styles.eventMeta}>{[a.when, a.venue].filter(Boolean).join(' · ')}</Text>
+            </View>
+          ))}
           {chosenActivities(registration).length ? (
             <Text style={styles.eventMeta}>Activit{chosenActivities(registration).length !== 1 ? 'ies' : 'y'}: {chosenActivities(registration).join(', ')}</Text>
           ) : null}
           <Text style={styles.eventMeta}>
             {ended ? 'Ended' : 'Valid until'} {formatDateTime(event?.endDate || registration.eventEndDate)}
           </Text>
-          {registration.location ? <Text style={styles.eventMeta}>📍 {registration.location}</Text> : null}
+          {registration.location || event?.location ? <Text style={styles.eventMeta}>📍 {registration.location || event.location}</Text> : null}
         </TouchableOpacity>
 
         {!ended && tickets.length > 0 ? (
@@ -153,7 +176,7 @@ export default function TicketsScreen() {
               {isTeam
                 ? 'This one QR admits your whole team — scan it once at the entrance with everyone together.'
                 : 'Show this QR at the entrance.'}
-              {' '}It works once, only for this event, and expires when the event ends. Don&apos;t post it publicly.
+              {' '}It works {isDaily(event) ? 'once every day' : 'once'}, only for this event, and expires when the event ends. Don&apos;t post it publicly.
             </Text>
           </View>
         ) : null}
@@ -183,9 +206,9 @@ export default function TicketsScreen() {
 
         {tickets.map((t) => {
           const secret = secrets[t.id];
-          const used = !!t.checkedIn;
+          const used = isUsed(t, event, now);
           const status = used
-            ? { label: 'CHECKED IN', color: Brand.success, bg: Brand.successSoft, icon: 'checkmark-circle' }
+            ? { label: isDaily(event) ? 'IN TODAY' : 'CHECKED IN', color: Brand.success, bg: Brand.successSoft, icon: 'checkmark-circle' }
             : ended
               ? { label: 'EXPIRED', color: Brand.error, bg: Brand.errorBg, icon: 'close-circle' }
               : { label: 'VALID', color: Brand.primary, bg: Brand.primarySoft, icon: 'shield-checkmark' };
@@ -232,7 +255,7 @@ export default function TicketsScreen() {
                 {used ? (
                   <View style={styles.usedStamp}>
                     <Ionicons name="checkmark-circle" size={40} color={Brand.success} />
-                    <Text style={styles.usedText}>Checked in</Text>
+                    <Text style={styles.usedText}>{isDaily(event) ? 'Checked in today' : 'Checked in'}</Text>
                     {t.checkedInAt ? <Text style={styles.usedSub}>{formatDateTime(t.checkedInAt)}</Text> : null}
                   </View>
                 ) : null}
@@ -266,6 +289,8 @@ export default function TicketsScreen() {
 }
 
 const styles = StyleSheet.create({
+  activity: { marginTop: 10 },
+  activityName: { fontSize: 15, fontWeight: '700', color: Brand.text },
   container: { flex: 1, backgroundColor: Brand.canvas },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Brand.canvas },
   emptyText: { fontSize: 15, color: Brand.textMuted, marginTop: 10 },

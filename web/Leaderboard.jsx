@@ -2,7 +2,7 @@
 // phone app's night stage), beside it 4th place onwards (5 per page), and how points are earned.
 import { useState } from 'react';
 import { POINTS } from '../constants/rewards';
-import { Avatar, Btn, Card, Empty, Icon, Loading, Page, Pager, Person, Popup, plural, usePages } from './kit';
+import { Avatar, Btn, Card, Empty, Icon, Loading, Page, Pager, Person, Popup, Seg, plural, usePages } from './kit';
 
 const METAL = { 1: ['#FFE48F', '#F2AE1C', '#8A5600'], 2: ['#F6F7FD', '#AEB4CF', '#474D69'], 3: ['#FFD0A8', '#D97F42', '#74340F'] };
 const PER_PAGE = 5;
@@ -134,14 +134,15 @@ function Rankings({ people, uid, name, about }) {
 const EARN = [[1, 'Win 1st place', POINTS[1]], [2, 'Win 2nd place', POINTS[2]], [3, 'Win 3rd place', POINTS[3]], [0, 'Take part', POINTS.participation]];
 
 // rows: the best `topN` people, already ranked.
-export default function LeaderboardWeb({ rows, mine, uid, loading, topN }) {
+export default function LeaderboardWeb({ rows, mine, uid, loading, topN, tab, setTab, orgName }) {
   const [more, setMore] = useState(null); // the place whose tied names are open
   const at = (n) => rows.filter((r) => r.rank === n).sort((a, b) => Number(b.id === uid) - Number(a.id === uid));
   const name = (r) => (r.id === uid ? 'You' : r.fullName || 'Participant');
   const about = (r) => [r.department, r.orgName || 'External'].filter(Boolean).join(', ');
   return (
-    <Page title="Leaderboard" sub={`The top ${topN} people by points.`} actions={loading || !mine ? null : <Standing mine={mine} rows={rows} uid={uid} />}>
+    <Page title="Leaderboard" sub={tab === 'org' ? `The top ${topN} people of ${orgName} by points.` : `The top ${topN} people by points.`} actions={loading || !mine ? null : <Standing mine={mine} rows={rows} uid={uid} />}>
       <Metals />
+      {orgName ? <div><Seg value={tab} onChange={setTab} options={[{ value: 'org', label: 'My organisation' }, { value: 'global', label: 'Global' }]} /></div> : null}
       {loading ? <Loading /> : (
         <>
           {rows.length ? (

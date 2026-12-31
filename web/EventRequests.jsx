@@ -1,6 +1,7 @@
 import { eventActivities } from '../constants/eventMeta';
 import { formatDateTime } from '../constants/rewards';
 import { hasGeo, openInMaps } from '../lib/places';
+import { eventPlan, modeLabel, timeLabel } from '../lib/activityPlan';
 import { teamSizeLabel } from '../lib/teams';
 import { Btn, Card, Chip, Empty, Field, Grid, Loading, Meta, Page, Popup, Row, Tabs } from './kit';
 
@@ -31,10 +32,11 @@ export default function EventRequestsWeb({ loading, blocked, reviewer, sub, item
                   <Grid min={190} gap={16}>
                     <Kv label="Starts">{formatDateTime(r.startDate)}</Kv><Kv label="Ends">{formatDateTime(r.endDate)}</Kv>
                     <Kv label="Venue">{r.location}{hasGeo(r) ? <> <button type="button" className="w-link" onClick={() => openInMaps(r.geo, r.location)}>Open map</button></> : null}</Kv>
-                    <Kv label="Type">{r.type === 'Team' ? `Team, ${teamSizeLabel(r).toLowerCase()}` : r.type}</Kv>
+                    <Kv label="Type">{eventPlan(r).length ? 'Set for each activity' : eventActivities(r).length > 1 && r.type !== 'Team' ? 'Set when the event is created' : r.type === 'Team' ? `Team, ${teamSizeLabel(r).toLowerCase()}` : r.type}</Kv>
                     <Kv label="Fee">{r.fee > 0 ? `₹${r.fee}` : 'Free'}</Kv><Kv label="Expected">{r.maxParticipants}</Kv><Kv label="Category">{r.category}</Kv>
-                    <Kv label="Activities">{eventActivities(r).join(', ')}</Kv>
+                    <Kv label="Activities">{eventPlan(r).length ? null : eventActivities(r).join(', ')}</Kv>
                   </Grid>
+                  {eventPlan(r).length ? <div style={{ marginTop: 16 }}><Kv label="Activities">{eventPlan(r).map((a) => <div key={a.id} style={{ fontWeight: 400, marginTop: 4 }}><strong>{a.name}</strong>: {[modeLabel(a), timeLabel(a), a.venue, a.limit ? `limit ${a.limit}` : ''].filter(Boolean).join(', ')}</div>)}</Kv></div> : null}
                   {r.motivation ? <div style={{ marginTop: 16 }}><Kv label="Why this event"><span style={{ fontWeight: 400 }}>{r.motivation}</span></Kv></div> : null}
                   {r.resources ? <div style={{ marginTop: 12 }}><Kv label="Needs"><span style={{ fontWeight: 400 }}>{r.resources}</span></Kv></div> : null}
                   {r.status === 'rejected' && r.reviewNote ? <div className="w-note w-bad" style={{ marginTop: 16 }}><div><strong>Note from {r.reviewedByName || 'reviewer'}</strong><div>{r.reviewNote}</div></div></div> : null}

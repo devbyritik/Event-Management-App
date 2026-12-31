@@ -365,3 +365,29 @@ select.w-input{color:var(--ink);width:100%}
   .w-earn{grid-template-columns:repeat(2,minmax(0,1fr));flex-basis:100%}.w-ranks{padding:20px 14px}.w-board li{padding:8px 4px}
 }
 .w-pagegap{min-width:20px;text-align:center;align-self:center;color:var(--sub)}
+/* the time must stay readable next to the date on phones */
+@media (max-width:480px){.w-dt .w-dt-row input[type=date]{flex:1 1 0;min-width:0;padding-left:10px;padding-right:6px}.w-dt .w-dt-row input[type=time]{flex:0 0 132px;min-width:0;padding-left:10px;padding-right:6px}}
+
+/* activities of a fest: list on the event page, and the pop-up where they are chosen */
+h3.w-actday.w-actday{font-size:15px;margin:18px 0 10px}
+div:first-child>h3.w-actday.w-actday{margin-top:0}
+.w-act{display:flex;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.w-act .w-strong{font-size:16px}
+.w-actwin{margin-top:8px;display:grid;gap:4px;font-weight:600}
+.w-actpick{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:14px 16px;background:#fff}
+.w-actpick.w-on{border-color:var(--p);background:#F8F6FF}
+.w-actpick.w-off{background:#F7F5FC}
+.w-actpick label{display:flex;align-items:flex-start;gap:14px;cursor:pointer;flex-wrap:wrap}
+.w-actpick.w-off label{cursor:default}
+.w-actpick label .w-grow{flex:1 1 180px}
+.w-actpick label .w-grow>span{display:block}
+.w-actpick label input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--p)}
+.w-actteam{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:12px}
+.w-actteam .w-grow{flex:1 1 230px}
+.w-actteam label{display:block;cursor:default}
+.w-actteam p{flex-basis:100%;margin:0}
+.w-actask{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;align-items:start}
+.w-actpick .w-actask label{display:block;cursor:default}
+.w-actask .w-field{margin:0}
+.w-actask p{grid-column:1/-1;margin:0}
+.w-askrow{margin:0 0 14px;padding:0 4px}
