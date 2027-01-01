@@ -15,7 +15,7 @@ import { auth, db } from '../../firebaseConfig';
 import { normalizeIndianMobile } from '../../utils/phone';
 import { emailProblem, normalizeEmail } from '../../lib/emailIndex';
 import { nameSearchFields } from '../../lib/userSearch';
-import PasswordStrength, { MIN_PASSWORD, passwordProblem } from '../../components/PasswordStrength';
+import PasswordStrength, { isPasswordRefused, MIN_PASSWORD, passwordProblem } from '../../components/PasswordStrength';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -98,8 +98,8 @@ export default function SignUpScreen() {
         setErrors({ instituteId: 'Enter a valid email address, e.g. name@gmail.com' });
       } else if (error.code === 'auth/network-request-failed') {
         setFormError('No internet connection. Check your network and try again.');
-      } else if (error.code === 'auth/weak-password') {
-        setErrors({ password: `Password is too weak. Use at least ${MIN_PASSWORD} characters.` });
+      } else if (isPasswordRefused(error.code)) {
+        setErrors({ password: 'This password is not strong enough. Try a longer one with more kinds of characters.' });
       } else {
         // Never show Firebase's raw error text to the user.
         setFormError('We couldn\'t create your account right now. Please check your details and try again.');

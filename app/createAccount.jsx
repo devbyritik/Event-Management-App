@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthInput from '../components/auth/AuthInput';
 import DepartmentPicker from '../components/DepartmentPicker';
 import OrgPicker from '../components/OrgPicker';
+import PasswordStrength, { isPasswordRefused, MIN_PASSWORD, passwordProblem } from '../components/PasswordStrength';
 import { Brand, Radius } from '../constants/brand';
 import { ROLES, ROLE_META, isOrgAdmin } from '../constants/roles';
 import { useAuth } from '../context/Authcontext';
@@ -75,7 +76,8 @@ export default function CreateAccountScreen() {
     if (!org.orgId) next.org = 'Choose the organisation';
     if (role === ROLES.HEAD && !department) next.department = 'A Department Head needs a department';
     else if (role === ROLES.HEAD && !departments.includes(department)) next.department = 'Choose a department of this organisation';
-    if (password.length < 6) next.password = 'At least 6 characters';
+    const pwError = passwordProblem(password);
+    if (pwError) next.password = pwError;
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -93,7 +95,7 @@ export default function CreateAccountScreen() {
       if (e.code === 'auth/email-already-in-use') setErrors({ instituteId: 'An account with this email already exists' });
       else if (e.code === 'auth/invalid-email') setErrors({ instituteId: 'Enter a valid email address, e.g. name@gmail.com' });
       else if (e.code === 'app/phone-in-use') setErrors({ phoneNumber: e.message });
-      else if (e.code === 'auth/weak-password') setErrors({ password: 'Password is too weak' });
+      else if (isPasswordRefused(e.code)) setErrors({ password: 'This password is not strong enough. Try a longer one.' });
       else if (e.code === 'auth/network-request-failed') appAlert('No connection', 'Check your internet and try again.');
       else appAlert('Could not create account', e.code?.startsWith('auth/') ? 'Something went wrong. Please try again.' : e.message);
     } finally {
@@ -252,9 +254,10 @@ export default function CreateAccountScreen() {
                 </View>
               )
             ) : null}
-            <AuthInput dense icon="key-outline" ref={passRef} label="Temporary password" placeholder="At least 6 characters" secure autoCapitalize="none"
+            <AuthInput dense icon="key-outline" ref={passRef} label="Temporary password" placeholder={`At least ${MIN_PASSWORD} characters`} secure autoCapitalize="none"
               value={password} onChangeText={(t) => { setPassword(t); clear('password'); }} error={errors.password}
               hint="Share it with them privately." style={{ marginBottom: 0 }} />
+            <PasswordStrength password={password} style={{ marginLeft: 2, marginTop: 10, marginBottom: 0 }} />
           </View>
           <Text style={styles.footNote}>They will log in with {instituteId.trim() ? normalizeEmail(instituteId) : 'their email'}.</Text>
         </ScrollView>
