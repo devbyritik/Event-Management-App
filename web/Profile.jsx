@@ -1,14 +1,14 @@
 import { photoUriOf } from '../components/ProfilePhoto';
-import { roleMeta } from '../constants/roles';
+import { isSysAdmin, roleMeta } from '../constants/roles';
 import { A, Avatar, Btn, Card, Chip, Icon, Page, Row, Split, plural } from './kit';
 
-const Item = ({ icon, label, sub, href, onClick }) => {
-  const inner = <><Icon n={icon} c="#4F46E5" /><span className="w-grow"><span className="w-strong" style={{ display: 'block' }}>{label}</span>{sub ? <span className="w-sub">{sub}</span> : null}</span><Icon n="chev" s={16} c="#8A86A0" /></>;
+const Item = ({ icon, label, sub, href, onClick, count }) => {
+  const inner = <><Icon n={icon} c="#4F46E5" /><span className="w-grow"><span className="w-strong" style={{ display: 'block' }}>{label}</span>{sub ? <span className="w-sub">{sub}</span> : null}</span>{count ? <span className="w-badge">{count > 99 ? '99+' : count}</span> : null}<Icon n="chev" s={16} c="#8A86A0" /></>;
   const style = { display: 'flex', alignItems: 'center', gap: 14, width: '100%', textAlign: 'left', color: 'inherit', textDecoration: 'none', background: 'none', borderWidth: '1px 0 0', font: 'inherit', cursor: 'pointer' };
   return href ? <A href={href} style={style}>{inner}</A> : <button type="button" style={style} onClick={onClick}>{inner}</button>;
 };
 
-export default function ProfileWeb({ user, place, photo, stats, rank, onHelp, onLogout }) {
+export default function ProfileWeb({ user, place, photo, stats, rank, queryCount, onLogout }) {
   const main = (
     <>
       <Card>
@@ -39,7 +39,7 @@ export default function ProfileWeb({ user, place, photo, stats, rank, onHelp, on
         <Item icon="phone" label="Phone number" sub={user.phoneNumber || 'Not added'} href="/updatePhoneNumber" />
         <Item icon="key" label="Change password" href="/changePassword" />
         {!user.orgId && (user.role || 'user') === 'user' ? <Item icon="building" label="Join your organisation" sub="Needed to request events" href="/joinOrganization" /> : null}
-        <Item icon="help" label="Help and support" onClick={onHelp} />
+        {isSysAdmin(user.role) ? null : <Item icon="help" label="Report a problem" sub={queryCount ? 'You have a new answer' : 'Get help and see my queries'} count={queryCount} href="/help" />}
       </div>
       <div style={{ marginTop: 20 }}><Btn kind="d" icon="out" full onClick={onLogout}>Log out</Btn></div>
     </Card>

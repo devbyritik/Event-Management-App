@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand } from '../constants/brand';
 import { useAuth } from '../context/Authcontext';
 import { isConversationUnread, useChatState, useConversations, visibleConversations } from '../lib/chat';
+import { useQueryCount } from '../lib/queries';
 
 // Tab bar: white floating-style bar, indigo active state with a soft pill
 // behind the active icon, muted slate for inactive tabs.
@@ -14,6 +15,7 @@ export default function TabLayout() {
   const { user } = useAuth();
   const { items } = useConversations(user?.uid);
   const chatState = useChatState(user?.uid);
+  const queryCount = useQueryCount(user); // new user queries (System Admin) / answers to mine
   // Muted and deleted chats are not counted.
   const unreadChats = visibleConversations(items, chatState)
     .filter((c) => !chatState.muted[c.id] && isConversationUnread(c, user?.uid, chatState.reads)).length;
@@ -94,7 +96,15 @@ export default function TabLayout() {
           tabBarBadgeStyle: { backgroundColor: Brand.error, color: '#fff', fontSize: 10, fontWeight: '800' },
         }}
       />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', headerShown: false }} />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Profile',
+          headerShown: false,
+          tabBarBadge: queryCount ? (queryCount > 99 ? '99+' : queryCount) : undefined,
+          tabBarBadgeStyle: { backgroundColor: Brand.error, color: '#fff', fontSize: 10, fontWeight: '800' },
+        }}
+      />
     </Tabs>
   );
 }

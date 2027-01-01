@@ -16,7 +16,7 @@ import RoleBadge from '../../components/RoleBadge';
 import { Brand, Radius } from '../../constants/brand';
 import { ROLE_META, isOrgAdmin, isSysAdmin, normalizeRole } from '../../constants/roles';
 import { useAuth } from '../../context/Authcontext';
-import { db } from '../../firebaseConfig';
+import { auth, db } from '../../firebaseConfig';
 import { MAX_SHORT_NAME, ORG_TYPES, useOrganization } from '../../lib/organizations';
 import { appAlert } from '../../lib/dialog';
 import { hasGeo, openInMaps } from '../../lib/places';
@@ -35,17 +35,22 @@ export default function OrganizationScreen() {
   const [logoBusy, setLogoBusy] = useState('');
   const [logoFailed, setLogoFailed] = useState('');
 
+  const uid = user?.uid;
   const sys = isSysAdmin(user?.role);
   const ownAdmin = isOrgAdmin(user?.role) && user?.orgId === orgId;
   const canEditDepts = sys || ownAdmin;
 
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || !uid) return undefined;
     const unsub = onSnapshot(query(collection(db, 'users'), where('orgId', '==', orgId)), (snap) => {
       setMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }, (e) => { console.error('Members error:', e); setMembers([]); });
+    }, (e) => {
+      // Logging out ends this listener while the page is still open behind: nothing to report.
+      if (auth.currentUser) console.warn('Members error:', e?.code || e?.message);
+      setMembers([]);
+    });
     return () => unsub();
-  }, [orgId]);
+  }, [orgId, uid]);
 
   const staff = useMemo(
     () => (members || []).filter((m) => normalizeRole(m.role) !== 'user')

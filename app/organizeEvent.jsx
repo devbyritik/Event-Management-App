@@ -16,7 +16,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import * as ImageManipulator from 'expo-image-manipulator';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -38,6 +37,7 @@ import { useAuth } from '../context/Authcontext';
 import { db, storage } from '../firebaseConfig';
 import { isMultiDay, planErrors, planToForm, planToSave, syncPlan } from '../lib/activityPlan';
 import { uploadLocalImage } from '../lib/profilePhoto';
+import { smallJpeg } from '../lib/smallImage';
 import { appAlert } from '../lib/dialog';
 import { hasGeo, orgPlace, toGeo } from '../lib/places';
 import { MAX_TEAM } from '../lib/teams';
@@ -153,6 +153,7 @@ const OrganizeEventScreen = () => {
   const [startDate, setStartDate] = useState(at(1, 10));
   const [endDate, setEndDate] = useState(at(1, 17));
   const [image, setImage] = useState(null);
+  const [imageSize, setImageSize] = useState(null);
   const [category, setCategory] = useState('Technical');
   // Subcategories ("activities") the event offers; participants pick from them when registering.
   const [activities, setActivities] = useState([]);
@@ -228,9 +229,12 @@ const OrganizeEventScreen = () => {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [16, 9],
-      quality: 0.7,
+      quality: 1, // made small once, when the event is saved
     });
-    if (!result.canceled) setImage(result.assets[0].uri);
+    if (result.canceled) return;
+    const { uri, width, height } = result.assets[0];
+    setImage(uri);
+    setImageSize({ width, height });
   };
 
   const findErrors = () => {
@@ -354,13 +358,9 @@ const OrganizeEventScreen = () => {
     let posterFailed = false;
     if (image) {
       try {
-        // Read the picture straight from the phone (fetch() of a local file returned
-        // "File not found", which was then uploaded instead of the poster). As a JPEG,
-        // at most 1600 px wide, so it stays well under the 5 MB limit in storage.rules.
-        let poster = await ImageManipulator.manipulateAsync(image, [], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG });
-        if (poster.width > 1600) {
-          poster = await ImageManipulator.manipulateAsync(poster.uri, [{ resize: { width: 1600 } }], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG });
-        }
+        // At most 1600 px, compressed once: sharp on every screen and far below the 5 MB
+        // limit in storage.rules. Very detailed pictures get a little more compression.
+        const poster = await smallJpeg({ uri: image, ...imageSize }, { maxW: 1600, maxH: 2000, qualities: [0.75, 0.65], target: 250 * 1024 });
         const path = `events/${new Date().getTime()}-${user.uid}`;
         await uploadLocalImage(path, poster.uri, 'image/jpeg');
         imageUrl = await getDownloadURL(ref(storage, path));

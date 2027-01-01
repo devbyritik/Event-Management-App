@@ -2,6 +2,7 @@
 //   - keeps the phone's "starting soon" reminders in sync with their registrations
 //   - shows a "Results are out" notification when a new certificate arrives
 //   - shows a "Team invite" notification when someone invites them to a team
+//   - shows a notification when a problem you reported is answered (while the app runs)
 //   - opens the right screen when a notification is tapped
 // On sign-out it removes all scheduled reminders.
 import * as Notifications from 'expo-notifications';
@@ -10,6 +11,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { POSITION_META, toDate } from '../constants/rewards';
+import { statusOf } from '../constants/queryTopics';
 import { db } from '../firebaseConfig';
 import { useMyRegistrations } from '../lib/registrations';
 import {
@@ -108,6 +110,33 @@ export default function NotificationsManager({ uid }) {
     return () => unsub();
   }, [uid]);
 
+  // "Your query has an answer" — one of my queries became unread.
+  useEffect(() => {
+    if (!SUPPORTED || !uid) return undefined;
+    let known = null; // query id → how many messages + status, when last seen
+    return onSnapshot(
+      query(collection(db, 'userQueries'), where('uid', '==', uid)),
+      (snap) => {
+        const next = new Map(snap.docs.map((d) => [d.id, `${(d.data().messages || []).length}${d.data().status}`]));
+        if (known) {
+          snap.docs.forEach((d) => {
+            const q = d.data();
+            if (!q.userUnread || known.get(d.id) === next.get(d.id)) return;
+            const last = (q.messages || [])[(q.messages || []).length - 1];
+            notifyNow({
+              title: `💬 Your query: ${statusOf(q).mine}`,
+              body: last?.from === 'admin' ? last.text.slice(0, 140) : 'Tap to see it.',
+              data: { kind: 'query', screen: 'query', queryId: d.id },
+              channel: CHANNELS.queries,
+            });
+          });
+        }
+        known = next;
+      },
+      (error) => console.warn('Query listener error:', error?.message || error),
+    );
+  }, [uid]);
+
   // Tapping a notification opens the event (or the certificates screen).
   useEffect(() => {
     if (!SUPPORTED || !uid) return undefined;
@@ -119,6 +148,7 @@ export default function NotificationsManager({ uid }) {
       const data = response.notification.request.content.data || {};
       if (data.screen === 'certificates') router.push('/myCertificates');
       else if (data.screen === 'teams') router.push('/myTeams');
+      else if (data.screen === 'query' && data.queryId) router.push(`/query/${data.queryId}`);
       else if (data.eventId) router.push(`/event/${data.eventId}`);
     };
     // The app may have been opened by tapping a notification.

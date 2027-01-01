@@ -416,3 +416,45 @@ div:first-child>h3.w-actday.w-actday{margin-top:0}
 .w-croprow{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .w-croperr{color:#B42318;font-weight:500}
 @media (max-width:600px){.w-cropwin{padding:16px;height:calc(100vh - 24px)}.w-popwrap:has(>.w-cropwin){padding:12px}.w-cropwin .w-popactions>*{flex:1}}
+
+/* queries: web/Help.jsx, web/UserQueries.jsx, web/Query.jsx */
+.w-query{display:flex;flex-direction:column;gap:10px;padding:20px;color:inherit;text-decoration:none}.w-query:hover{border-color:#B8AEEB}.w-query.w-unread{border-color:#B8AEEB;background:#FBFAFF}
+.w-queryanswer{display:flex;align-items:center;gap:9px;min-width:0;padding:10px 14px;border-radius:12px;background:#F3EFFC;font-size:14px}.w-unread .w-queryanswer{font-weight:600}.w-queryanswer i,.w-medot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--alert)}
+.w-me{position:relative}.w-medot{position:absolute;top:0;left:28px;width:12px;height:12px;border:2px solid #fff;box-sizing:content-box;z-index:1}
+.w-queryfilters{display:flex;flex-direction:column;gap:16px;padding:20px}.w-querytext{-webkit-line-clamp:2;margin-top:4px;color:var(--ink);overflow-wrap:anywhere}
+select.w-input:disabled{background:#F7F5FC;color:var(--sub);opacity:1}
+.w-shots{display:flex;flex-wrap:wrap;gap:14px}.w-shot{position:relative}.w-shot>button:first-child{display:block;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#F3EFFC;cursor:zoom-in}.w-shot img{display:block;width:96px;height:120px;object-fit:cover}
+.w-shotx{position:absolute;top:-9px;right:-9px;width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:#B42318;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.w-addshot{width:98px;height:122px;border:1.5px dashed #C9BFEA;border-radius:12px;background:#F8F6FF;color:var(--p);font:600 14px var(--body);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer}.w-addshot:hover{background:var(--soft)}
+.w-qthread{display:flex;flex-direction:column;gap:6px}.w-qthread>div{align-self:flex-start;max-width:min(85%,560px);padding:5px 11px 6px;border-radius:12px 12px 12px 4px;background:#fff;border:1px solid var(--line)}.w-qthread>.w-own{align-self:flex-end;background:#E4DEFF;border-color:#E4DEFF;border-radius:12px 12px 4px 12px}
+.w-qwho{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:11.5px;line-height:16px;color:var(--mut)}.w-qwho strong{color:#3730A3}.w-qthread p{margin:0;font-size:14px;line-height:19px;white-space:pre-wrap;overflow-wrap:anywhere}
+.w-facts{margin:0;display:flex;flex-direction:column;gap:13px}.w-facts dt{font-size:13px;color:var(--sub)}.w-facts dd{margin:1px 0 0;font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+/* Pinned query heading: also on phones. Short screens: the filters take one row, so more of the list shows. */
+.w-sticktitle{gap:10px}
+@media (max-width:640px){.w-sticktitle{display:flex;margin:-22px -4px -10px;padding:16px 4px 10px}.w-sticktitle h1{font-size:21px}.w-sticktitle .w-pagehead{flex-wrap:nowrap;gap:12px}.w-sticktitle .w-pagehead>.w-row{width:auto;flex:none}}
+@media (min-width:1180px) and (max-height:800px){.w-queryfilters{flex-direction:row;align-items:flex-end;padding:14px 16px}.w-queryfilters>.w-search{flex:0 1 240px}.w-queryfilters>.w-grid{flex:1;gap:12px!important;grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+/* My events: on computers five cards and the page buttons fit on one screen, so a card's height follows the window's. */
+.w-myevents{display:flex;flex-direction:column;gap:16px}.w-metas{display:flex;flex-direction:column;gap:7px}
+@media (min-width:1081px){
+  .w-page:has(.w-myevents){padding-bottom:12px}.w-myevents{gap:8px}
+  .w-myevents .w-rowcard{flex-wrap:nowrap;gap:16px;height:clamp(58px,calc((100vh - 364px)/5),100px);padding:6px 16px 6px 6px;border-radius:14px}
+  .w-myevents .w-rowcard>.w-poster{height:100%;width:auto;aspect-ratio:16/9;border-radius:9px}
+  .w-myevents .w-rowmain{flex:1 1 0;gap:3px}.w-myevents .w-rowmain>.w-row{flex-wrap:nowrap}.w-myevents .w-rowcard>.w-row{flex-wrap:nowrap;flex:none}
+  .w-myevents h3{font-size:17px;line-height:22px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.w-myevents .w-chip{flex:none}
+  .w-metas{flex-direction:row;gap:18px}.w-metas .w-meta{font-size:13.5px;line-height:19px;flex:0 1 auto}.w-metas .w-meta:first-child{flex:none}.w-metas .w-meta:nth-child(2){flex-shrink:50}.w-metas .w-meta svg{margin-top:1px}.w-metas .w-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .w-myevents .w-btn{min-height:0;height:38px}.w-myevents .w-pager{min-height:46px;padding-top:8px}
+}
+/* Announcements: cards of one height; "See more" opens the whole text. */
+.w-news{min-height:102px}.w-newshead{display:flex;align-items:center;gap:8px;min-height:27px}.w-newshead h3{min-width:0}.w-newshead .w-chip{flex:none}
+.w-newstext:not(.w-newsopen) h3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.w-newstext:not(.w-newsopen) p{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:20px}
+.w-newsinfo{display:flex;align-items:center;gap:12px;min-width:0;min-height:20px}.w-newsinfo .w-sub{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.w-newsinfo .w-link{flex:none;font-size:13px}
+@media (min-width:641px){.w-newsbody{flex-wrap:nowrap}.w-newstext{flex:1 1 0}.w-newsactions{flex:none;flex-wrap:nowrap}}
+@media (max-width:640px){.w-news{min-height:148px}.w-newsbody{align-content:flex-start}.w-news .w-newshead .w-chip:not(.w-bad){display:none}}
+/* Event requests: cards of one height; "See more" opens the details. */
+.w-req{padding:13px 18px}.w-reqtop{display:flex;align-items:center;gap:8px 20px;min-height:104px}.w-reqopen .w-reqtop{align-items:flex-start;min-height:0}.w-reqtext{flex:1 1 0;min-width:0}.w-reqtext+.w-row{flex:none;gap:8px}
+.w-req h2{min-width:0;font-size:18px;line-height:24px;overflow-wrap:anywhere}.w-req .w-reqline{margin:2px 0 4px;min-height:20px;font-size:14px;line-height:20px;color:var(--mut)}.w-reqtext>.w-link{display:block;margin-top:5px;line-height:20px}
+.w-req:not(.w-reqopen) h2,.w-req:not(.w-reqopen) .w-reqline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w-reqopen .w-metas{margin-top:4px}.w-reqmore{margin-top:14px;padding:16px 0 6px;border-top:1px solid var(--line)}
+@media (min-width:641px) and (max-width:1080px){.w-req .w-metas{flex-direction:row;gap:16px}.w-req .w-metas .w-meta{min-width:0}.w-req .w-metas .w-meta:first-child{flex:none}.w-req:not(.w-reqopen) .w-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media (min-width:641px){.w-reqopen .w-metas{flex-wrap:wrap;gap:4px 16px}.w-reqopen .w-metas .w-meta span{white-space:normal}}
+@media (max-width:640px){.w-reqtop{flex-wrap:wrap;align-content:flex-start;min-height:204px}.w-reqtext{flex-basis:100%}.w-req .w-metas{gap:4px}.w-req:not(.w-reqopen) .w-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.w-reqopen .w-reqtop{min-height:0}}

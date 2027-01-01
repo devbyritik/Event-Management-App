@@ -168,13 +168,16 @@ export default function EventRequestsScreen() {
           <View style={styles.details}>
             <Text style={styles.description}>{item.description}</Text>
             <View style={styles.detailGrid}>
-              <Text style={styles.detail}><Text style={styles.detailKey}>Venue: </Text>{item.location}</Text>
+              <View style={styles.venueRow}>
+                <Text style={[styles.detail, { flexShrink: 1 }]}><Text style={styles.detailKey}>Venue: </Text>{item.location}</Text>
+                {hasGeo(item) ? (
+                  <TouchableOpacity style={styles.mapLink} onPress={() => openInMaps(item.geo, item.location)} hitSlop={10} accessibilityRole="link" accessibilityLabel={`Open ${item.location || 'the venue'} in maps`}>
+                    <Ionicons name="location" size={14} color={Brand.primary} />
+                    <Text style={styles.mapLinkText}>Open map</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
               <Text style={styles.detail}><Text style={styles.detailKey}>Type: </Text>{eventPlan(item).length ? 'Set for each activity' : eventActivities(item).length > 1 && item.type !== 'Team' ? 'Set when the event is created' : item.type === 'Team' ? `Team · ${teamSizeLabel(item)}` : item.type}</Text>
-              {hasGeo(item) ? (
-                <Text style={[styles.detail, { color: Brand.primary }]} onPress={() => openInMaps(item.geo, item.location)}>
-                  <Text style={styles.detailKey}>Pinned: </Text>{item.geo.address || 'Open map'} ↗
-                </Text>
-              ) : null}
               <Text style={styles.detail}><Text style={styles.detailKey}>Fee: </Text>{item.fee > 0 ? `₹${item.fee}` : 'Free'}</Text>
               <Text style={styles.detail}><Text style={styles.detailKey}>Ends: </Text>{formatDateTime(item.endDate)}</Text>
               {item.maxParticipants ? <Text style={styles.detail}><Text style={styles.detailKey}>Expected: </Text>{item.maxParticipants}</Text> : null}
@@ -369,6 +372,9 @@ const styles = StyleSheet.create({
   details: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: LINE },
   description: { fontSize: 14, color: Brand.textMuted, lineHeight: 20 },
   detailGrid: { marginTop: 10 },
+  venueRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 0, marginTop: 4 },
+  mapLinkText: { fontSize: 13, fontWeight: '700', color: Brand.primary },
   detail: { fontSize: 13.5, color: Brand.text, marginTop: 4 },
   detailKey: { color: Brand.textSubtle, fontWeight: '600' },
   noteBox: { marginTop: 12, backgroundColor: Brand.errorBg, padding: 10, borderRadius: Radius.md },

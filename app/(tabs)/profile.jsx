@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProfileAvatar, useProfilePhotoEditor } from '../../components/ProfilePhoto';
 import { Brand } from '../../constants/brand';
@@ -17,7 +17,7 @@ import { getMyRank } from '../../lib/leaderboard';
 import { useMyRegistrations } from '../../lib/registrations';
 import { useMyTeams } from '../../lib/teams';
 import { appAlert } from '../../lib/dialog';
-import { SUPPORT_EMAIL, supportMailto } from '../../constants/support';
+import { useQueryCount } from '../../lib/queries';
 
 // Profile palette (soft, like Home).
 const C = {
@@ -32,7 +32,7 @@ const C = {
 
 // One menu row: plain outlined icon, label (+ optional line under it), chevron.
 // The thin line between rows starts after the icon.
-const MenuItem = ({ icon, label, sub, onPress, last }) => (
+const MenuItem = ({ icon, label, sub, count, onPress, last }) => (
   <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.7}>
     <Ionicons name={icon} size={22} color={C.rowIcon} style={styles.menuIcon} />
     <View style={[styles.menuBody, !last && styles.menuBodyLine]}>
@@ -40,6 +40,7 @@ const MenuItem = ({ icon, label, sub, onPress, last }) => (
         <Text style={styles.menuItemText}>{label}</Text>
         {sub ? <Text style={styles.menuItemSub} numberOfLines={1}>{sub}</Text> : null}
       </View>
+      {count ? <View style={styles.menuCount}><Text style={styles.menuCountText} allowFontScaling={false}>{count > 99 ? '99+' : count}</Text></View> : null}
       <Ionicons name="chevron-forward" size={17} color="#A39DC0" />
     </View>
   </TouchableOpacity>
@@ -56,6 +57,7 @@ const ProfileScreen = () => {
   const eventsJoinedCount = useMyRegistrations(uid).items.length;
   // Events I run as a Teacher / Volunteer (chosen by the Organisation Admin).
   const photo = useProfilePhotoEditor();
+  const queryCount = useQueryCount(user); // new queries (System Admin) / unread answers (everyone else)
   const crewCount = useMyCrewEvents(canCreateEvents(user?.role) ? null : user).events.length;
 
   useEffect(() => {
@@ -84,17 +86,6 @@ const ProfileScreen = () => {
     ]);
   };
 
-  const handleHelpPress = async () => {
-    // Opens the mail app with the support address filled in. (canOpenURL is unreliable for
-    // mailto: on newer Android, so just try to open it.)
-    const url = supportMailto('Festangan App Support Request', `\n\n---\nAccount: ${user?.email || user?.instituteId || ''}`);
-    try {
-      await Linking.openURL(url);
-    } catch {
-      appAlert('Cannot open email', `Please send an email to ${SUPPORT_EMAIL} for help.`, undefined, { type: 'info' });
-    }
-  };
-
   if (loading) {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
@@ -112,7 +103,7 @@ const ProfileScreen = () => {
     const ProfileWeb = require('../../web/Profile').default;
     return (
       <ProfileWeb
-        user={user} place={placeLine} photo={photo} rank={rank} onHelp={handleHelpPress} onLogout={handleLogout}
+        user={user} place={placeLine} photo={photo} rank={rank} queryCount={queryCount} onLogout={handleLogout}
         stats={[[eventsJoinedCount, eventsJoinedCount === 1 ? 'Event' : 'Events', '/registeredEvents'], [teamCount, teamCount === 1 ? 'Team' : 'Teams', '/myTeams'], [certificateCount, certificateCount === 1 ? 'Certificate' : 'Certificates', '/myCertificates']]}
       />
     );
@@ -206,6 +197,9 @@ const ProfileScreen = () => {
           {isSysAdmin(user.role) && (
             <MenuItem icon="business-outline" label="Organisations" sub="Colleges, schools & companies" onPress={() => router.push('/organizations')} />
           )}
+          {isSysAdmin(user.role) && (
+            <MenuItem icon="chatbox-ellipses-outline" label="User Queries" sub="Problems people reported" count={queryCount} onPress={() => router.push('/userQueries')} />
+          )}
           {isOrgAdmin(user.role) && user.orgId ? (
             <MenuItem icon="business-outline" label={user.orgName || 'My Organisation'} sub="Departments & staff" onPress={() => router.push(`/organization/${user.orgId}`)} />
           ) : null}
@@ -219,8 +213,10 @@ const ProfileScreen = () => {
         <Text style={styles.menuHeading}>Account</Text>
         <View style={styles.menuContainer}>
           <MenuItem icon="person-circle-outline" label="Personal Information" onPress={() => router.push('/accountSettings')} />
-          <MenuItem icon="key-outline" label="Change Password" onPress={() => router.push('/changePassword')} />
-          <MenuItem icon="help-circle-outline" label="Help & Support" onPress={handleHelpPress} last />
+          <MenuItem icon="key-outline" label="Change Password" onPress={() => router.push('/changePassword')} last={isSysAdmin(user.role)} />
+          {isSysAdmin(user.role) ? null : (
+            <MenuItem icon="help-circle-outline" label="Report a problem" sub={queryCount ? 'You have a new answer' : 'Get help and see my queries'} count={queryCount} onPress={() => router.push('/help')} last />
+          )}
         </View>
 
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} hitSlop={8}>
@@ -283,6 +279,8 @@ const styles = StyleSheet.create({
   menuBody: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 10, paddingRight: 14 },
   menuBodyLine: { borderBottomWidth: 1, borderBottomColor: C.line },
   menuItemText: { fontSize: 15.5, fontWeight: '500', color: C.ink },
+  menuCount: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, marginRight: 8, backgroundColor: '#E5383B', alignItems: 'center', justifyContent: 'center' },
+  menuCountText: { color: '#fff', fontSize: 12, fontWeight: '800', includeFontPadding: false },
   menuItemSub: { fontSize: 12.5, color: C.muted, marginTop: 1 },
 
   // Logout: plain red text button

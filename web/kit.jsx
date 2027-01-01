@@ -340,20 +340,20 @@ export function Pager({ page, pages, from, count, total, onPage, label = 'Pages'
 // ---------- Page ----------
 // One page: browser-tab title, heading row, then the content in a centred column.
 // `stick` (usually the filters) keeps the heading and itself in place while the rest scrolls below;
-// on phones only `stick` stays, to leave room for the content.
-export function Page({ title, tabTitle, sub, actions, back, children, narrow, bare, stick }) {
+// on phones only `stick` stays, to leave room for the content. `stickTitle` keeps just the heading, on phones too.
+export function Page({ title, tabTitle, sub, actions, back, children, narrow, bare, stick, stickTitle }) {
   const head = title ? (
     <div className="w-pagehead">
       <div className="w-grow"><h1>{title}</h1>{sub ? <p>{sub}</p> : null}</div>
       {actions ? <Row>{actions}</Row> : null}
     </div>
   ) : null;
+  const backLink = back ? <A href={back.href} className="w-back" onClick={back.onClick}><Icon n="back" s={16} />{back.label}</A> : null;
   return (
     <div className="w-scroll">
       <Stack.Screen options={{ headerShown: false, title: `${tabTitle || title || SITE} · ${SITE}` }} />
       <main className={`w-page${narrow ? ' w-narrow' : ''}${bare ? ' w-bare' : ''}`}>
-        {back ? <A href={back.href} className="w-back" onClick={back.onClick}><Icon n="back" s={16} />{back.label}</A> : null}
-        {stick ? <div className="w-stickhead">{head}{stick}</div> : head}
+        {stick || stickTitle ? <div className={`w-stickhead${stickTitle ? ' w-sticktitle' : ''}`}>{backLink}{head}{stick}</div> : <>{backLink}{head}</>}
         {children}
       </main>
     </div>

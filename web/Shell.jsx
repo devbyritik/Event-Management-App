@@ -7,6 +7,7 @@ import { useAnnouncementFeed } from '../lib/announcementFeed';
 import { canManageDesigns } from '../lib/certificateTemplates';
 import { isConversationUnread, useChatState, useConversations, visibleConversations } from '../lib/chat';
 import { useMyCrewEvents } from '../lib/eventCrew';
+import { useQueryCount } from '../lib/queries';
 import { useReadState } from '../lib/readState';
 import { photoUriOf } from '../components/ProfilePhoto';
 import { A, Btn, Icon, Logo, Person, Search, SITE } from './kit';
@@ -19,7 +20,7 @@ const SECTION = [
   [/^\/(myTeams|createTeam)/, '/myTeams'], [/^\/(messages|chat|newMessage)/, '/messages'], [/^\/myCertificates/, '/myCertificates'],
   [/^\/leaderboard/, '/leaderboard'], [/^\/announcements/, '/announcements'],
   [/^\/(manageEvents|participants|scanTickets|idCards|results)/, '/manageEvents'], [/^\/eventRequests/, '/eventRequests'],
-  [/^\/certificateDesign/, '/certificateDesigns'], [/^\/(admin|createAccount)/, '/admin'], [/^\/organizations?(\/|$)/, 'org'],
+  [/^\/certificateDesign/, '/certificateDesigns'], [/^\/(admin|createAccount)/, '/admin'], [/^\/organizations?(\/|$)/, 'org'], [/^\/(userQueries|query\/)/, '/userQueries'],
 ];
 
 export default function Shell({ user, children }) {
@@ -36,6 +37,7 @@ export default function Shell({ user, children }) {
   const { isUnread } = useReadState(uid);
   const unreadNews = news.filter((a) => isUnread(a, now)).length;
   const role = user?.role;
+  const queryCount = useQueryCount(user); // new queries (System Admin) / unread answers (everyone else)
   const staff = canCreateEvents(role);
   const crew = useMyCrewEvents(staff ? null : user).events.length > 0;
   const current = SECTION.find(([re]) => re.test(pathname))?.[1];
@@ -59,6 +61,7 @@ export default function Shell({ user, children }) {
   const admin = [
     canApproveEvents(role) ? link('shield', 'Admin panel', '/admin') : null,
     isSysAdmin(role) ? link('building', 'Organisations', '/organizations', 0, 'org') : null,
+    isSysAdmin(role) ? link('help', 'User queries', '/userQueries', queryCount) : null,
     isOrgAdmin(role) && user?.orgId ? link('building', 'My organisation', `/organization/${user.orgId}`, 0, 'org') : null,
   ].filter(Boolean);
   const search = () => {
@@ -97,7 +100,7 @@ export default function Shell({ user, children }) {
             <A href="/announcements" className="w-bell" aria-label={unreadNews ? `Announcements, ${unreadNews} new` : 'Announcements'}>
               <Icon n="bell" />{unreadNews ? <span className="w-badge">{badge(unreadNews)}</span> : null}
             </A>
-            <A href="/profile" className="w-me" aria-label="Your profile"><Person name={user?.fullName || 'My profile'} sub={staff ? roleMeta(role).label : user?.department || user?.orgName || ''} photo={photoUriOf(user)} /></A>
+            <A href="/profile" className="w-me" aria-label={queryCount && !isSysAdmin(role) ? 'Your profile, new answer to your query' : 'Your profile'}>{queryCount && !isSysAdmin(role) ? <i className="w-medot" /> : null}<Person name={user?.fullName || 'My profile'} sub={staff ? roleMeta(role).label : user?.department || user?.orgName || ''} photo={photoUriOf(user)} /></A>
           </div>
         </header>
         <div className="w-content">{children}</div>
