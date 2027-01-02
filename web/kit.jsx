@@ -66,6 +66,7 @@ const PATHS = {
   pinned: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
   mute: 'M6 10a6 6 0 0 1 9-5M18 10c0 6 2 7 2 7H7M4 4l16 16M10 20h4',
   print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
   key: 'M8 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h9M18 12v3',
 };
 export function Icon({ n, s = 20, c = 'currentColor', w = 1.8 }) {

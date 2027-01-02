@@ -1,6 +1,7 @@
 // Manage Events — for Heads, Organisation Admins and System Admins, and for the Teachers /
 // Volunteers an Organisation Admin put on an event's team (see lib/eventCrew.js).
 //  Head:         events they created.
+//  Anchor:       the events they host (only the anchor list, see lib/anchors.js).
 //  Teacher / Volunteer: the events they help run (participants, export, QR check-in).
 //  Org Admin:    every event of their organisation; can feature / un-feature them and
 //                choose each event's team of Teachers and Volunteers.
@@ -15,6 +16,7 @@ import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/f
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AnchorSheet from '../components/AnchorSheet';
 import EventCrewSheet from '../components/EventCrewSheet';
 import TextTabs from '../components/TextTabs';
 import ManageEventCard from '../components/ManageEventCard';
@@ -29,7 +31,8 @@ import useNow from '../hooks/useNow';
 import { hasEventEnded, hasResultsToPublish } from '../lib/results';
 import { appAlert } from '../lib/dialog';
 import { hasCount, hasLimit, startRegisteredCount } from '../lib/capacity';
-import { useMyCrewEvents } from '../lib/eventCrew';
+import { canChooseAnchors, canOpenAnchorList } from '../lib/anchors';
+import { isEventCrew, useMyCrewEvents } from '../lib/eventCrew';
 import { exportEventParticipants } from '../lib/participants';
 
 const INK = '#1F1A3D';
@@ -49,13 +52,14 @@ export default function ManageEventsScreen() {
   const unfeatured = useRef(new Set());
   const counted = useRef(new Set());
   const creator = canCreateEvents(user?.role);
-  // Events I was put on as Teacher / Volunteer (admins already see every event of theirs).
+  // Events I was put on as Teacher / Volunteer or anchor (admins already see every event of theirs).
   const { events: crewEvents, loaded: crewLoaded } = useMyCrewEvents(isApprover ? null : user);
   const allowed = creator || crewEvents.length > 0;
   const [ownEvents, setOwnEvents] = useState([]);
   const [ownLoading, setOwnLoading] = useState(true);
   const loading = (creator && ownLoading) || !crewLoaded;
   const [crewFor, setCrewFor] = useState(null); // event whose team is being edited
+  const [anchorFor, setAnchorFor] = useState(null); // event whose anchors are being chosen
   const [limitFor, setLimitFor] = useState(null); // event whose participant limit is being raised
   const events = useMemo(() => {
     const byId = new Map();
@@ -64,6 +68,8 @@ export default function ManageEventsScreen() {
   }, [ownEvents, crewEvents]);
   // Organiser or responsible admin (crew members only run the event's internal work).
   const runsFully = (e) => sys || canApproveEvent(user, e) || e.organizerId === user?.uid;
+  // Participants, tickets and ID cards: also the event's team, but not its anchors.
+  const runsGate = (e) => runsFully(e) || isEventCrew(user, e);
   const [filter, setFilter] = useState('active');
   const [exportingId, setExportingId] = useState('');
   const now = useNow();
@@ -188,19 +194,21 @@ export default function ManageEventsScreen() {
     return (
       <ManageEventsWeb
         state={noOrg ? 'no' : loading ? 'loading' : allowed ? 'ok' : 'no'}
-        message={noOrg ? 'Your account is not linked to an organisation yet. Ask the System Admin to assign you to one.' : 'Only Heads, Admins and event teams (teachers and event co-ordinators) can manage events.'}
+        message={noOrg ? 'Your account is not linked to an organisation yet. Ask the System Admin to assign you to one.' : 'Only Heads, Admins and event teams (teachers, event co-ordinators and anchors) can manage events.'}
         events={lists[filter]} filter={filter} setFilter={setFilter} creator={creator} user={user} now={now}
         sub={sys ? 'All events on the platform' : orgAdmin ? `All events of ${user?.orgName || 'your organisation'}` : creator ? 'Events you created or help run' : 'Events you help run'}
         tabs={['active', 'results', 'pending', ...(isApprover ? ['featured'] : []), 'completed', 'all'].map((v) => ({ value: v, label: title(v), count: lists[v].length, alert: v === 'results' || v === 'pending' }))}
         emptyText={{ active: 'No upcoming or live events', results: 'No ended events are waiting for results', pending: 'Nothing is waiting for approval', featured: 'No featured events right now', completed: 'No events with published results yet', all: 'No events yet' }[filter]}
         propsFor={(item) => ({
-          sys, isApprover, canApprove: canApproveEvent(user, item), canFeature: canFeature(item), fullAccess: runsFully(item), needsResults: needsResults(item), exporting: exportingId === item.id,
+          sys, isApprover, canApprove: canApproveEvent(user, item), canFeature: canFeature(item), fullAccess: runsFully(item), runsGate: runsGate(item), canAnchors: canChooseAnchors(user, item), anchorList: canOpenAnchorList(user, item), needsResults: needsResults(item), exporting: exportingId === item.id,
+          onEditAnchors: () => setAnchorFor(item), onAnchorList: () => router.push(`/anchor/${item.id}`),
           onOpen: () => router.push(`/event/${item.id}`), onToggleFeatured: () => toggleFeatured(item), onToggleVisibility: () => toggleVisibility(item),
           onRaiseLimit: () => setLimitFor(item), onEditTeam: () => setCrewFor(item), onPublish: () => router.push(`/results/${item.id}`),
           onParticipants: () => router.push(`/participants/${item.id}`), onScan: () => router.push(`/scanTickets/${item.id}`), onExport: () => askExport(item), onIdCards: () => router.push(`/idCards/${item.id}`),
         })}
       >
         {crewFor ? <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} /> : null}
+        {anchorFor ? <AnchorSheet event={anchorFor} onClose={() => setAnchorFor(null)} /> : null}
         {limitFor ? <RaiseLimitSheet event={limitFor} onClose={() => setLimitFor(null)} /> : null}
       </ManageEventsWeb>
     );
@@ -213,7 +221,7 @@ export default function ManageEventsScreen() {
     return <View style={styles.centered}><ActivityIndicator size="large" color={Brand.primary} /></View>;
   }
   if (!allowed) {
-    return <View style={styles.centered}><Text style={styles.emptyText}>Only Heads, Admins and event teams (teachers & event co-ordinators) can manage events.</Text></View>;
+    return <View style={styles.centered}><Text style={styles.emptyText}>Only Heads, Admins and event teams (teachers, event co-ordinators & anchors) can manage events.</Text></View>;
   }
 
   const renderItem = ({ item }) => (
@@ -226,6 +234,11 @@ export default function ManageEventsScreen() {
       canApprove={canApproveEvent(user, item)}
       canFeature={canFeature(item)}
       fullAccess={runsFully(item)}
+      runsGate={runsGate(item)}
+      canAnchors={canChooseAnchors(user, item)}
+      anchorList={canOpenAnchorList(user, item)}
+      onEditAnchors={() => setAnchorFor(item)}
+      onAnchorList={() => router.push(`/anchor/${item.id}`)}
       needsResults={needsResults(item)}
       exporting={exportingId === item.id}
       onOpen={() => router.push(`/event/${item.id}`)}
@@ -299,6 +312,7 @@ export default function ManageEventsScreen() {
         </TouchableOpacity>
       )}
       {crewFor && <EventCrewSheet event={crewFor} onClose={() => setCrewFor(null)} />}
+      {anchorFor && <AnchorSheet event={anchorFor} onClose={() => setAnchorFor(null)} />}
       {limitFor && <RaiseLimitSheet event={limitFor} onClose={() => setLimitFor(null)} />}
     </SafeAreaView>
   );

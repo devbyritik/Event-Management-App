@@ -19,7 +19,7 @@ const SECTION = [
   [/^\/$/, '/'], [/^\/(events|event\/)/, '/events'], [/^\/(registeredEvents|tickets\/)/, '/registeredEvents'],
   [/^\/(myTeams|createTeam)/, '/myTeams'], [/^\/(messages|chat|newMessage)/, '/messages'], [/^\/myCertificates/, '/myCertificates'],
   [/^\/leaderboard/, '/leaderboard'], [/^\/announcements/, '/announcements'],
-  [/^\/(manageEvents|participants|scanTickets|idCards|results)/, '/manageEvents'], [/^\/eventRequests/, '/eventRequests'],
+  [/^\/(manageEvents|participants|anchor|scanTickets|idCards|results)/, '/manageEvents'], [/^\/eventRequests/, '/eventRequests'],
   [/^\/certificateDesign/, '/certificateDesigns'], [/^\/(admin|createAccount)/, '/admin'], [/^\/organizations?(\/|$)/, 'org'], [/^\/(userQueries|query\/)/, '/userQueries'],
 ];
 

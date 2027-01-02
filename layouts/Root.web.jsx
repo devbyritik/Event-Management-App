@@ -26,7 +26,7 @@ const AppTheme = {
 
 // A page opened from a link has nothing behind it: "back" then goes to the page's parent.
 const PARENT = [
-  [/^\/(tickets)\//, '/registeredEvents'], [/^\/(participants|scanTickets|idCards|results)\//, '/manageEvents'],
+  [/^\/(tickets)\//, '/registeredEvents'], [/^\/(participants|anchor|scanTickets|idCards|results)\//, '/manageEvents'],
   [/^\/event\//, '/events'], [/^\/chat\//, '/messages'], [/^\/newMessage/, '/messages'], [/^\/createTeam/, '/myTeams'],
   [/^\/createAccount/, '/admin'], [/^\/certificateDesigner/, '/certificateDesigns'],
   [/^\/(accountSettings|changePassword|updatePhoneNumber|joinOrganization)/, '/profile'],

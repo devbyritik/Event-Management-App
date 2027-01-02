@@ -11,6 +11,7 @@ import { Brand, DeepGradient, Radius, Shadow } from '../constants/brand';
 import { visibilityOf } from '../constants/eventMeta';
 import { toDate } from '../constants/rewards';
 import { canRaiseLimit, hasCount, hasLimit } from '../lib/capacity';
+import { anchorSummary, anchorsOf, isAnchor } from '../lib/anchors';
 import { appAlert } from '../lib/dialog';
 import { CREW_KINDS, crewKindOf, crewOf, crewSummary } from '../lib/eventCrew';
 import { toRenderableUri } from './FeaturedEventCard';
@@ -55,8 +56,8 @@ function InfoRow({ icon, text, muted = false, action, onAction }) {
 }
 
 export default function ManageEventCard({
-  item, user, now, sys, isApprover, canApprove, canFeature, fullAccess, needsResults, exporting,
-  onOpen, onToggleFeatured, onToggleVisibility, onRaiseLimit, onEditTeam, onPublish, onParticipants, onScan, onExport, onIdCards,
+  item, user, now, sys, isApprover, canApprove, canFeature, fullAccess, runsGate, canAnchors, anchorList, needsResults, exporting,
+  onOpen, onToggleFeatured, onToggleVisibility, onRaiseLimit, onEditTeam, onPublish, onParticipants, onScan, onExport, onIdCards, onEditAnchors, onAnchorList,
 }) {
   const [failed, setFailed] = useState(false);
   const st = STATUS[item.status] || STATUS.pending;
@@ -68,6 +69,8 @@ export default function ManageEventCard({
   const canTeam = !!item.orgId && canApprove && item.status !== 'rejected';
   const myCrewKind = fullAccess ? null : crewKindOf(user, item);
   const team = crewSummary(item);
+  const anchors = anchorSummary(item);
+  const hosting = isAnchor(user, item);
   const start = toDate(item.startDate);
   const end = toDate(item.endDate);
   const poster = toRenderableUri(item.image);
@@ -92,6 +95,12 @@ export default function ManageEventCard({
             <View style={[styles.pill, { backgroundColor: phaseLook.bg }]}><Text style={[styles.pillText, { color: phaseLook.color }]}>{phaseLook.label}</Text></View>
             {item.resultsPublished && (
               <View style={[styles.pill, { backgroundColor: Brand.violet }]}><Text style={[styles.pillText, { color: '#fff' }]}>RESULTS OUT</Text></View>
+            )}
+            {hosting && (
+              <View style={[styles.pill, styles.crewPill, { backgroundColor: Brand.accentText }]}>
+                <Ionicons name="mic-outline" size={11} color="#fff" />
+                <Text style={[styles.pillText, { color: '#fff' }]}>YOU · ANCHOR</Text>
+              </View>
             )}
             {myCrewKind && (
               <View style={[styles.pill, styles.crewPill, { backgroundColor: CREW_KINDS[myCrewKind].color }]}>
@@ -154,6 +163,15 @@ export default function ManageEventCard({
             onAction={onEditTeam}
           />
         ) : null}
+        {canAnchors || (anchors && anchorList) ? (
+          <InfoRow
+            icon="mic-outline"
+            text={anchors || 'No anchor yet'}
+            muted={!anchors}
+            action={canAnchors ? (anchors ? 'Change' : 'Choose') : null}
+            onAction={onEditAnchors}
+          />
+        ) : null}
       </View>
 
       {needsResults && (
@@ -163,7 +181,14 @@ export default function ManageEventCard({
         </TouchableOpacity>
       )}
 
-      {approved && (
+      {approved && anchorList && (hosting || anchorsOf(item).length > 0) && (
+        <TouchableOpacity style={[styles.anchorBtn, hosting && styles.anchorBtnMine, !runsGate && { marginBottom: 14 }]} onPress={onAnchorList} activeOpacity={0.85}>
+          <Ionicons name="mic-outline" size={17} color={hosting ? '#fff' : Brand.primary} />
+          <Text style={[styles.anchorBtnText, hosting && { color: '#fff' }]}>Anchor list</Text>
+        </TouchableOpacity>
+      )}
+
+      {approved && runsGate && (
         <View style={styles.actionBar}>
           <TouchableOpacity style={[styles.action, { backgroundColor: Brand.primarySoft }]} onPress={onParticipants} activeOpacity={0.75}>
             <Ionicons name="people-outline" size={18} color={Brand.primary} />
@@ -221,6 +246,9 @@ const styles = StyleSheet.create({
   infoActionText: { fontSize: 12, fontWeight: '800', color: Brand.primary },
   resultsBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Brand.accent, paddingVertical: 11, borderRadius: Radius.md, marginHorizontal: 14, marginTop: 2, marginBottom: 6 },
   resultsBtnText: { color: '#fff', fontWeight: '700', marginLeft: 6, fontSize: 14.5 },
+  anchorBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: Radius.md, marginHorizontal: 12, marginTop: 4, marginBottom: 2, backgroundColor: Brand.primarySoft },
+  anchorBtnMine: { backgroundColor: Brand.primary },
+  anchorBtnText: { color: Brand.primary, fontWeight: '700', fontSize: 14 },
   actionBar: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingBottom: 12, paddingTop: 6 },
   action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 9, borderRadius: Radius.md },
   actionText: { fontSize: 11.5, fontWeight: '700', color: Brand.primary },

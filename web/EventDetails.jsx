@@ -94,6 +94,7 @@ export default function EventDetailsWeb(p) {
       ) : null}
       <div className="w-col" style={{ gap: 10, marginTop: 18 }}>
         {canPublish ? <Btn kind="c" big full icon="trophy" href={`/results/${event.id}`}>Publish results</Btn> : null}
+        {p.hosting ? <Btn kind="s" big full icon="mic" href={`/anchor/${event.id}`}>Open anchor list</Btn> : null}
         {event.status === 'approved' && isRegistered ? <Btn big full icon="qr" href={`/tickets/${myRegId}`}>{team && !picker.planned ? 'View team ticket' : 'View my ticket'}</Btn> : null}
         {event.status === 'approved' && isRegistered && picker.planned && picker.canAdd ? <Btn kind="s" full icon="plus" onClick={picker.start}>Join more activities</Btn> : null}
         {event.status === 'approved' && !isRegistered ? <Btn big full icon="ticket" onClick={onRegister} busy={isRegistering} disabled={blocked}>{registerLabel}</Btn> : null}

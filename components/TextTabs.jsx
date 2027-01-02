@@ -1,10 +1,10 @@
 // Text filters in one scrolling line: the active one is bold violet with a short underline.
 // Counts sit next to the label; tone 'alert' turns a non-zero count into a small red dot.
-// options: [{ value, label, count?, tone? }]
+// options: [{ value, label, count?, tone? }]. Counts above `max` show as "99+".
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Brand } from '../constants/brand';
 
-export default function TextTabs({ options, value, onChange, style, contentStyle }) {
+export default function TextTabs({ options, value, onChange, style, contentStyle, max = 99 }) {
   return (
     <ScrollView
       horizontal
@@ -29,9 +29,9 @@ export default function TextTabs({ options, value, onChange, style, contentStyle
               <Text style={[styles.text, on && styles.textOn]} numberOfLines={1}>{o.label}</Text>
               {o.count != null ? (
                 alert ? (
-                  <View style={styles.dot}><Text style={styles.dotText} allowFontScaling={false}>{o.count > 99 ? '99+' : o.count}</Text></View>
+                  <View style={styles.dot}><Text style={styles.dotText} allowFontScaling={false}>{o.count > max ? `${max}+` : o.count}</Text></View>
                 ) : (
-                  <Text style={[styles.count, on && styles.countOn]}>{o.count > 99 ? '99+' : o.count}</Text>
+                  <Text style={[styles.count, on && styles.countOn]}>{o.count > max ? `${max}+` : o.count}</Text>
                 )
               ) : null}
             </View>

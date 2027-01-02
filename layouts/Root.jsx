@@ -128,6 +128,7 @@ function RootNavigator() {
           <Stack.Screen name="results/[id]" options={{ ...HeaderOptions, title: 'Publish Results' }} />
           <Stack.Screen name="tickets/[id]" options={{ ...HeaderOptions, title: 'Entry Tickets' }} />
           <Stack.Screen name="participants/[id]" options={{ ...HeaderOptions, title: 'Participants' }} />
+          <Stack.Screen name="anchor/[id]" options={{ ...HeaderOptions, title: 'Anchor list' }} />
           <Stack.Screen name="scanTickets/[id]" options={{ ...HeaderOptions, title: 'Scan Tickets' }} />
           <Stack.Screen name="idCards/[id]" options={{ ...HeaderOptions, title: 'ID Cards' }} />
           <Stack.Screen name="+not-found" />

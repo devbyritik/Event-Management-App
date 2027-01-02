@@ -16,6 +16,7 @@ import useNow from '../../hooks/useNow';
 import { hasEventEnded, hasResultsToPublish } from '../../lib/results';
 import { appAlert } from '../../lib/dialog';
 import { addTicketsToBatch } from '../../lib/tickets';
+import { isAnchor } from '../../lib/anchors';
 import { crewAmong, isEventCrew } from '../../lib/eventCrew';
 import { entryRef } from '../../lib/registrations';
 import { hasLimit, isFull, saveRegistration, spotsLeft, spotsProblem } from '../../lib/capacity';
@@ -147,6 +148,7 @@ const EventDetailScreen = () => {
   const full = isFull(event);
   // Teachers / co-ordinators run the event, so they can't take part in it (see lib/eventCrew.js).
   const onCrew = isEventCrew(user, event);
+  const hosting = event?.status === 'approved' && isAnchor(user, event); // see lib/anchors.js
   // Event with an activity plan: activities are joined one by one, each alone or with a team.
   const picker = useActivityPicker({ event, user, teams: userTeams, closed: registrationClosed || onCrew });
   const ticketId = picker.planned ? `${event.id}_${uid}` : myRegId;
@@ -377,7 +379,7 @@ const EventDetailScreen = () => {
         isRegistered={isRegistered} isRegistering={isRegistering} myRegId={ticketId} myActivities={myActivities}
         blocked={registrationClosed || full || onCrew}
         registerLabel={onCrew ? 'You are on the event team' : ended ? 'Registration closed' : started ? 'Registration closed, event is live' : full ? 'Event full' : 'Register for event'}
-        onRegister={handleRegisterPress} picker={picker} canPublish={canPublish} hasCertificate={hasCertificate}
+        onRegister={handleRegisterPress} picker={picker} canPublish={canPublish} hosting={hosting} hasCertificate={hasCertificate}
         offered={offered} multiActivity={multiActivity} activityOpen={activityOpen} activityPick={activityPick} activityError={activityError}
         answers={answers} missing={missing} answer={answer} myDetails={myDetails}
         toggleActivity={toggleActivity} confirmActivities={confirmActivities} closeActivities={() => setActivityOpen(false)}
@@ -544,6 +546,12 @@ const EventDetailScreen = () => {
           <TouchableOpacity style={styles.publishButton} onPress={() => router.push(`/results/${event.id}`)} activeOpacity={0.85}>
             <Ionicons name="trophy" size={18} color="#fff" />
             <Text style={styles.publishText}>Publish Results & Certificates</Text>
+          </TouchableOpacity>
+        )}
+        {hosting && (
+          <TouchableOpacity style={styles.addButton} onPress={() => router.push(`/anchor/${event.id}`)} activeOpacity={0.85}>
+            <Ionicons name="mic-outline" size={19} color={Brand.primary} />
+            <Text style={styles.addText}>Open anchor list</Text>
           </TouchableOpacity>
         )}
         {event.status === 'approved' && isRegistered && (

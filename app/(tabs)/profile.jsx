@@ -186,7 +186,7 @@ const ProfileScreen = () => {
             <MenuItem icon="construct-outline" label="Manage Events" sub="Publish results & certificates" onPress={() => router.push('/manageEvents')} />
           )}
           {!staff && crewCount > 0 && (
-            <MenuItem icon="construct-outline" label="Manage Events" sub={`${crewCount} event${crewCount !== 1 ? 's' : ''} you help run · participants & QR check-in`} onPress={() => router.push('/manageEvents')} />
+            <MenuItem icon="construct-outline" label="Manage Events" sub={`${crewCount} event${crewCount !== 1 ? 's' : ''} you help run`} onPress={() => router.push('/manageEvents')} />
           )}
           {canManageDesigns(user) && (
             <MenuItem icon="color-palette-outline" label="Certificate Designs" sub="Upload & reuse PNG / JPG certificates" onPress={() => router.push('/certificateDesigns')} />
